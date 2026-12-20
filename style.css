@@ -1,0 +1,292 @@
+/* =========================================================
+   Splitr V1 — Stylesheet (style.css)
+   This file controls how index.html looks without touching
+   its structure or logic.
+   ========================================================= */
+
+/* 1. CSS Variables (easy to tweak colors in one place) */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --primary: #0f766e;      /* Teal accent */
+  --primary-hover: #0d625b;
+  --danger: #b91c1c;       /* Red for errors & delete/reset */
+  --danger-bg: #fef2f2;
+  --positive: #15803d;     /* Green for "settled up" / positive */
+  --positive-bg: #f0fdf4;
+  --radius: 12px;
+  --shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+/* 2. Reset & Base Rules */
+* {
+  /* Ensures padding and borders are included inside an element's width */
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+/* 3. Header & Footer */
+header {
+  text-align: center;
+  padding: 2rem 1rem 1rem;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 2rem;
+  color: var(--primary);
+  letter-spacing: -0.02em;
+}
+
+header p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+footer {
+  text-align: center;
+  padding: 1.5rem 1rem 2.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* 4. Main Layout (centered column of cards) */
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Each <section> becomes a clean white card */
+section {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.5rem;
+  box-shadow: var(--shadow);
+}
+
+section h2 {
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
+}
+
+/* Keep the bottom reset button centered without a heavy card look */
+#controls-section {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  text-align: center;
+  padding: 0.5rem 0;
+}
+
+/* 5. Forms & Inputs */
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+/* Put the member input and button side-by-side */
+#member-form {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#member-form label {
+  width: 100%;
+  margin-bottom: -0.45rem;
+}
+
+#member-form input {
+  flex: 1;
+  min-width: 180px;
+}
+
+label,
+legend {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+input[type="text"],
+input[type="number"],
+select {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 1rem;
+  font-family: inherit;
+  background-color: #fff;
+  color: var(--text);
+}
+
+/* Clear highlight when a user clicks/tabs into a field */
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+
+/* Expense participant checkboxes box */
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0;
+}
+
+legend {
+  padding: 0 0.35rem;
+}
+
+#expense-participants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  margin-top: 0.35rem;
+}
+
+#expense-participants p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.participant-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* 6. Buttons */
+button {
+  padding: 0.65rem 1.1rem;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  background-color: var(--primary);
+  color: #ffffff;
+  transition: background-color 0.15s ease;
+}
+
+button:hover {
+  background-color: var(--primary-hover);
+}
+
+/* Secondary red-outline style for destructive actions */
+#reset-btn,
+.delete-btn {
+  background-color: transparent;
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+
+#reset-btn:hover,
+.delete-btn:hover {
+  background-color: var(--danger-bg);
+}
+
+.delete-btn {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+/* 7. Lists & Feedback Messages */
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+li {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: #fafafa;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Helper classes that JavaScript will apply in Steps 3–5 */
+.empty-state {
+  color: var(--muted);
+  font-style: italic;
+  background-color: transparent;
+  border-style: dashed;
+}
+
+.settled-message {
+  color: var(--positive);
+  background-color: var(--positive-bg);
+  border-color: #bbf7d0;
+  font-weight: 600;
+}
+
+.settlement-item {
+  font-weight: 500;
+}
+
+.member-name {
+  font-weight: 500;
+}
+
+.expense-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.expense-amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Error messages (hidden nicely when empty) */
+[role="alert"] {
+  margin: 0.5rem 0 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+  min-height: 1.25rem;
+}
+
+[role="alert"]:empty {
+  display: none;
+}
+
+/* 8. Small-screen tweak */
+@media (max-width: 480px) {
+  section {
+    padding: 1rem;
+  }
+
+  li {
+    flex-wrap: wrap;
+  }
+}
