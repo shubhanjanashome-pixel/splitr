@@ -14,6 +14,9 @@ const CURRENCY = {
 };
 
 const STORAGE_KEY = "splitr_v1_data";
+const API_URL = "/api/data";
+// True when served by Server.java (http://localhost:8080); false if opened directly (file://)
+const IS_SERVER_MODE = window.location.protocol.startsWith("http");
 
 // 2. App State (single source of truth for all data)
 let state = {
@@ -69,21 +72,55 @@ function getMemberName(memberId) {
   return member ? member.name : "Unknown";
 }
 
-// 5. Persistence (save & load from browser localStorage)
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+// 5. Persistence (Java backend API when served over HTTP, localStorage fallback for file://)
+function parseState(raw) {
+  return {
+    members: Array.isArray(raw.members) ? raw.members : [],
+    expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
+  };
 }
 
-function loadState() {
+async function saveState() {
+  const json = JSON.stringify(state, null, 2);
+
+  // Always keep localStorage updated as a backup
+  localStorage.setItem(STORAGE_KEY, json);
+
+  if (!IS_SERVER_MODE) return;
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: json,
+    });
+    if (!response.ok) {
+      throw new Error(`Server returned HTTP ${response.status}`);
+    }
+  } catch (err) {
+    console.warn("Could not save to Java backend; data is still in localStorage.", err);
+  }
+}
+
+async function loadState() {
+  if (IS_SERVER_MODE) {
+    try {
+      const response = await fetch(API_URL);
+      if (response.ok) {
+        const data = await response.json();
+        state = parseState(data);
+        return;
+      }
+    } catch (err) {
+      console.warn("Could not load from Java backend; falling back to localStorage.", err);
+    }
+  }
+
   const saved = localStorage.getItem(STORAGE_KEY);
   if (!saved) return;
 
   try {
-    const parsed = JSON.parse(saved);
-    state = {
-      members: Array.isArray(parsed.members) ? parsed.members : [],
-      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-    };
+    state = parseState(JSON.parse(saved));
   } catch (err) {
     console.warn("Could not read saved data; starting fresh.", err);
     state = { members: [], expenses: [] };
@@ -203,6 +240,7 @@ function resetAllData() {
   memberError.textContent = "";
   expenseError.textContent = "";
   localStorage.removeItem(STORAGE_KEY);
+  saveState();
   renderAll();
 }
 
@@ -480,9 +518,9 @@ expenseForm.addEventListener("submit", (event) => {
 resetBtn.addEventListener("click", resetAllData);
 
 // 10. App Startup
-function init() {
+async function init() {
   currencyLabel.textContent = CURRENCY.symbol;
-  loadState();
+  await loadState();
   renderAll();
 }
 

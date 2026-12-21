@@ -10,3 +10,6 @@ desktop.ini
 
 # Java compiled files (for when we add a Java server/backend later)
 *.class
+
+# Local backend data file (contains your personal test expenses)
+data.json

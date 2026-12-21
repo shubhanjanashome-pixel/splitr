@@ -2,16 +2,26 @@
 
 A simple, free expense-splitting web app built to learn web development from scratch.
 
-## How to Run (Version 1)
+## How to Run
 
-Double-click `index.html` to open it in any web browser. No installs or server needed!
+### Option A: With the Java Backend (recommended — saves to `data.json`)
+From the `splitr` folder, run:
+```cmd
+javac Server.java
+java Server
+```
+Then open **http://localhost:8080** in your browser. Press `Ctrl + C` in the terminal to stop the server.
+
+### Option B: Frontend Only (no server)
+Double-click `index.html` to open it directly in any web browser (falls back to browser `localStorage`).
 
 ## Project Files
 
+- `Server.java` — Tiny zero-dependency Java HTTP server (`GET /api/data` and `PUT /api/data`)
 - `index.html` — Page structure (forms, lists, and summary sections)
 - `style.css` — Visual layout and styling
-- `app.js` — App logic, split calculations (in integer paise), and `localStorage` saving
-- `.gitignore` — Keeps temporary OS/editor/Java `.class` files out of Git
+- `app.js` — App logic, split calculations (in integer paise), and backend API calls
+- `.gitignore` — Keeps temporary OS/editor/Java `.class` files and `data.json` out of Git
 
 ## Version 1 Features
 
