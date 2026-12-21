@@ -38,6 +38,7 @@ const expenseError = document.getElementById("expense-error");
 
 const settlementList = document.getElementById("settlement-list");
 const expenseList = document.getElementById("expense-list");
+const resetBtn = document.getElementById("reset-btn");
 
 // 4. Helpers
 function createId() {
@@ -170,6 +171,41 @@ function deleteExpense(expenseId) {
   renderAll();
 }
 
+function removeMember(memberId) {
+  // Prevent removing someone who is still referenced by a logged expense
+  const inExpense = state.expenses.some(
+    (expense) =>
+      expense.payerId === memberId || expense.participantIds.includes(memberId)
+  );
+  if (inExpense) {
+    memberError.textContent =
+      "Cannot remove this member because they are part of an existing expense. Delete those expenses first.";
+    return;
+  }
+
+  memberError.textContent = "";
+  state.members = state.members.filter((member) => member.id !== memberId);
+  saveState();
+  renderAll();
+}
+
+function resetAllData() {
+  if (state.members.length === 0 && state.expenses.length === 0) {
+    return;
+  }
+
+  const confirmed = window.confirm(
+    "Are you sure you want to delete all members and expenses?"
+  );
+  if (!confirmed) return;
+
+  state = { members: [], expenses: [] };
+  memberError.textContent = "";
+  expenseError.textContent = "";
+  localStorage.removeItem(STORAGE_KEY);
+  renderAll();
+}
+
 // 7. Split Math (Who Owes Whom)
 function calculateSettlements() {
   // Start everyone at a net balance of 0 paise
@@ -260,7 +296,15 @@ function renderMembers() {
       const nameSpan = document.createElement("span");
       nameSpan.className = "member-name";
       nameSpan.textContent = member.name;
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "delete-btn";
+      removeBtn.textContent = "Remove";
+      removeBtn.addEventListener("click", () => removeMember(member.id));
+
       item.appendChild(nameSpan);
+      item.appendChild(removeBtn);
       memberList.appendChild(item);
     });
   }
@@ -432,6 +476,8 @@ expenseForm.addEventListener("submit", (event) => {
     expenseDescriptionInput.focus();
   }
 });
+
+resetBtn.addEventListener("click", resetAllData);
 
 // 10. App Startup
 function init() {
