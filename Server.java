@@ -42,6 +42,9 @@ public class Server {
         STATIC_FILES.put("/index.html", "index.html");
         STATIC_FILES.put("/style.css", "style.css");
         STATIC_FILES.put("/app.js", "app.js");
+        STATIC_FILES.put("/manifest.json", "manifest.json");
+        STATIC_FILES.put("/sw.js", "sw.js");
+        STATIC_FILES.put("/icon.svg", "icon.svg");
     }
 
     public static void main(String[] args) throws IOException {
@@ -175,6 +178,8 @@ public class Server {
         if (fileName.endsWith(".html")) return "text/html; charset=UTF-8";
         if (fileName.endsWith(".css")) return "text/css; charset=UTF-8";
         if (fileName.endsWith(".js")) return "application/javascript; charset=UTF-8";
+        if (fileName.endsWith(".json")) return "application/manifest+json; charset=UTF-8";
+        if (fileName.endsWith(".svg")) return "image/svg+xml";
         return "application/octet-stream";
     }
 

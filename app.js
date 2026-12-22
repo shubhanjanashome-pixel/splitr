@@ -1313,6 +1313,13 @@ async function init() {
   currencyLabel.textContent = CURRENCY.symbol;
   await loadState();
   renderAll();
+
+  // Register Service Worker so Splitr can be installed as a PWA (only works on http/https)
+  if (IS_SERVER_MODE && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch((err) => {
+      console.warn("Service Worker registration skipped:", err);
+    });
+  }
 }
 
 init();
