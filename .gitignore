@@ -13,3 +13,4 @@ desktop.ini
 
 # Local backend data file (contains your personal test expenses)
 data.json
+data.json.bak

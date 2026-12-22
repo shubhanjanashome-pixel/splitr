@@ -10,28 +10,30 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Splitr Java Backend (zero external libraries)
+ * Splitr V2 Java Backend (zero external libraries)
  *
- * Uses the HTTP server built directly into the JDK to:
- *   1. Serve the frontend files (index.html, style.css, app.js)
- *   2. Provide a simple API to load and save app data in data.json:
- *        - GET /api/data  -> returns saved JSON data
- *        - PUT /api/data  -> saves updated JSON data to data.json
+ * Routes:
+ *   GET  /api/health -> confirms the server is alive
+ *   GET  /api/data   -> loads members, expenses, and payments from data.json
+ *   PUT  /api/data   -> validates data, backs up data.json.bak, and saves data.json
+ *   GET  /           -> serves index.html, style.css, and app.js
  *
  * Run from the splitr folder:
  *   javac Server.java
  *   java Server
- * Then open: http://localhost:8080
  */
 public class Server {
 
     private static final int PORT = 8080;
+    private static final int MAX_BODY_BYTES = 1024 * 1024; // 1 MB safety limit
     private static final Path DATA_FILE = Paths.get("data.json");
-    private static final String DEFAULT_DATA = "{\"members\":[],\"expenses\":[]}";
+    private static final Path BACKUP_FILE = Paths.get("data.json.bak");
+    private static final String DEFAULT_DATA = "{\"members\":[],\"expenses\":[],\"payments\":[]}";
 
     // Only allow serving these exact frontend files (good security habit)
     private static final Map<String, String> STATIC_FILES = new HashMap<>();
@@ -45,25 +47,40 @@ public class Server {
     public static void main(String[] args) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
 
-        // Route 1: Data API (frontend <-> backend communication)
+        // Route 1: Health check (handy way to confirm your backend is running)
+        server.createContext("/api/health", Server::handleHealth);
+
+        // Route 2: Data API (frontend <-> backend communication)
         server.createContext("/api/data", Server::handleApiData);
 
-        // Route 2: Static frontend files (HTML, CSS, JS)
+        // Route 3: Static frontend files (HTML, CSS, JS)
         server.createContext("/", Server::handleStaticFile);
 
-        server.setExecutor(null); // Use default executor
+        server.setExecutor(null);
         server.start();
 
-        System.out.println("Splitr server is running at http://localhost:" + PORT);
-        System.out.println("Data will be saved to: " + DATA_FILE.toAbsolutePath());
+        System.out.println("Splitr V2 server is running at http://localhost:" + PORT);
+        System.out.println("Health check: http://localhost:" + PORT + "/api/health");
+        System.out.println("Data file:    " + DATA_FILE.toAbsolutePath());
         System.out.println("Press Ctrl + C to stop the server.");
+    }
+
+    private static void handleHealth(HttpExchange exchange) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            String msg = "{\"error\":\"Method not allowed. Use GET.\"}";
+            sendResponse(exchange, 405, "application/json; charset=UTF-8", msg.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        String json = "{\"status\":\"ok\",\"app\":\"Splitr\",\"version\":\"2.0\"}";
+        System.out.println("[API] GET /api/health -> 200");
+        sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void handleApiData(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
 
         if ("GET".equalsIgnoreCase(method)) {
-            // Read saved JSON from data.json (or return empty default if first run)
             String json = DEFAULT_DATA;
             if (Files.exists(DATA_FILE)) {
                 byte[] bytes = Files.readAllBytes(DATA_FILE);
@@ -72,31 +89,59 @@ public class Server {
                     json = content;
                 }
             }
+            System.out.println("[API] GET /api/data -> 200");
             sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
             return;
         }
 
         if ("PUT".equalsIgnoreCase(method)) {
-            // Read the JSON sent by the browser and save it to data.json
-            byte[] bodyBytes = readStream(exchange.getRequestBody());
+            byte[] bodyBytes = readStreamWithLimit(exchange.getRequestBody(), MAX_BODY_BYTES);
+            if (bodyBytes == null) {
+                String error = "{\"error\":\"Request body is too large (max 1 MB).\"}";
+                System.out.println("[API] PUT /api/data -> 413 (too large)");
+                sendResponse(exchange, 413, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
             String body = new String(bodyBytes, StandardCharsets.UTF_8).trim();
 
-            // Basic sanity check so we don't save completely empty/non-object data
-            if (!body.startsWith("{") || !body.endsWith("}")) {
-                String error = "{\"error\":\"Request body must be a JSON object.\"}";
+            // Basic server-side validation: never blindly trust incoming data
+            String validationError = validatePayload(body);
+            if (validationError != null) {
+                String error = "{\"error\":\"" + validationError + "\"}";
+                System.out.println("[API] PUT /api/data -> 400 (" + validationError + ")");
                 sendResponse(exchange, 400, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));
                 return;
             }
 
+            // Keep a backup of the previous data.json before overwriting it
+            if (Files.exists(DATA_FILE)) {
+                Files.copy(DATA_FILE, BACKUP_FILE, StandardCopyOption.REPLACE_EXISTING);
+            }
+
             Files.write(DATA_FILE, body.getBytes(StandardCharsets.UTF_8));
+            System.out.println("[API] PUT /api/data -> 200 (backup updated + data.json saved)");
             String ok = "{\"status\":\"saved\"}";
             sendResponse(exchange, 200, "application/json; charset=UTF-8", ok.getBytes(StandardCharsets.UTF_8));
             return;
         }
 
-        // Any other HTTP method (POST, DELETE, etc.) is not supported on this route yet
         String msg = "{\"error\":\"Method not allowed. Use GET or PUT.\"}";
         sendResponse(exchange, 405, "application/json; charset=UTF-8", msg.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Lightweight JSON check without external libraries.
+     * Returns null when valid, or a short error message when invalid.
+     */
+    private static String validatePayload(String body) {
+        if (!body.startsWith("{") || !body.endsWith("}")) {
+            return "Request body must be a JSON object.";
+        }
+        if (!body.contains("\"members\"") || !body.contains("\"expenses\"")) {
+            return "Data must include members and expenses.";
+        }
+        return null;
     }
 
     private static void handleStaticFile(HttpExchange exchange) throws IOException {
@@ -142,11 +187,17 @@ public class Server {
         }
     }
 
-    private static byte[] readStream(InputStream in) throws IOException {
+    // Reads the request body while stopping early if it exceeds maxBytes
+    private static byte[] readStreamWithLimit(InputStream in, int maxBytes) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         byte[] chunk = new byte[4096];
+        int total = 0;
         int bytesRead;
         while ((bytesRead = in.read(chunk)) != -1) {
+            total += bytesRead;
+            if (total > maxBytes) {
+                return null;
+            }
             buffer.write(chunk, 0, bytesRead);
         }
         return buffer.toByteArray();
