@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Splitr — Simple Expense Splitter</title>
   <!-- Step 2 will create style.css to style this page -->
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <!-- Page Header -->
@@ -98,7 +98,14 @@
     <!-- 3. Who Owes Whom (Balances) Section -->
     <section id="balances-section">
       <h2>Who Owes Whom</h2>
-      <!-- JavaScript will calculate and display simplified settlements here -->
+      <div class="split-type-switcher" id="balance-view-switcher" role="group" aria-label="Balance view">
+        <button type="button" class="split-type-btn active" data-balance-view="simplified">Fewest payments</button>
+        <button type="button" class="split-type-btn" data-balance-view="direct">Direct (no combining)</button>
+      </div>
+      <p id="balance-view-note" class="expense-meta">
+        Combines debts so everyone makes fewer transfers. Tap "See why" on any line to check the math.
+      </p>
+      <!-- JavaScript will calculate and display settlements here -->
       <ul id="settlement-list">
         <li>Everyone is settled up!</li>
       </ul>
@@ -148,6 +155,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

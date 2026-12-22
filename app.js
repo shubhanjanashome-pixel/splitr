@@ -34,6 +34,9 @@ let editingExpenseId = null;
 // Holds a payment waiting for user confirmation in the dialog
 let pendingPayment = null;
 
+// "simplified" (fewest payments) or "direct" (no combining across 3+ people)
+let balanceViewMode = "simplified";
+
 // 3. DOM Elements (grabbed once so we can reuse them cleanly)
 const currencyLabel = document.getElementById("currency-label");
 
@@ -54,6 +57,8 @@ const expenseSubmitBtn = document.getElementById("expense-submit-btn");
 const cancelEditBtn = document.getElementById("cancel-edit-btn");
 const expenseError = document.getElementById("expense-error");
 
+const balanceViewSwitcher = document.getElementById("balance-view-switcher");
+const balanceViewNote = document.getElementById("balance-view-note");
 const settlementList = document.getElementById("settlement-list");
 const expenseList = document.getElementById("expense-list");
 const paymentList = document.getElementById("payment-list");
@@ -511,7 +516,136 @@ function resetAllData() {
   renderAll();
 }
 
-// 7. Split Math (Who Owes Whom)
+function getExpenseSplitsMap(expense) {
+  // Returns { [memberId]: sharePaise } for both V2 expenses and older V1 expenses
+  if (expense.splits && Object.keys(expense.splits).length > 0) {
+    return expense.splits;
+  }
+  const map = {};
+  const count = expense.participantIds.length;
+  if (count === 0) return map;
+  const baseShare = Math.floor(expense.amountPaise / count);
+  const remainder = expense.amountPaise % count;
+  expense.participantIds.forEach((memberId, index) => {
+    map[memberId] = baseShare + (index < remainder ? 1 : 0);
+  });
+  return map;
+}
+
+function computeMemberSummaries() {
+  const summaries = {};
+  state.members.forEach((m) => {
+    summaries[m.id] = {
+      paidPaise: 0,
+      sharePaise: 0,
+      sentPaise: 0,
+      receivedPaise: 0,
+      netPaise: 0,
+    };
+  });
+
+  state.expenses.forEach((expense) => {
+    if (summaries[expense.payerId]) {
+      summaries[expense.payerId].paidPaise += expense.amountPaise;
+    }
+    const splits = getExpenseSplitsMap(expense);
+    Object.entries(splits).forEach(([memberId, sharePaise]) => {
+      if (summaries[memberId]) {
+        summaries[memberId].sharePaise += sharePaise;
+      }
+    });
+  });
+
+  state.payments.forEach((payment) => {
+    if (summaries[payment.fromId]) {
+      summaries[payment.fromId].sentPaise += payment.amountPaise;
+    }
+    if (summaries[payment.toId]) {
+      summaries[payment.toId].receivedPaise += payment.amountPaise;
+    }
+  });
+
+  Object.values(summaries).forEach((s) => {
+    s.netPaise = s.paidPaise - s.sharePaise + s.sentPaise - s.receivedPaise;
+  });
+
+  return summaries;
+}
+
+function getDirectDebtMap() {
+  // pairKey "a|b" (where a < b) stores net paise that `a` owes `b`
+  const debts = {};
+  const addDebt = (fromId, toId, amountPaise) => {
+    if (fromId === toId || amountPaise === 0) return;
+    if (fromId < toId) {
+      const key = `${fromId}|${toId}`;
+      debts[key] = (debts[key] || 0) + amountPaise;
+    } else {
+      const key = `${toId}|${fromId}`;
+      debts[key] = (debts[key] || 0) - amountPaise;
+    }
+  };
+
+  state.expenses.forEach((expense) => {
+    const splits = getExpenseSplitsMap(expense);
+    Object.entries(splits).forEach(([memberId, sharePaise]) => {
+      addDebt(memberId, expense.payerId, sharePaise);
+    });
+  });
+
+  state.payments.forEach((payment) => {
+    // Paying someone reduces what you owe them
+    addDebt(payment.fromId, payment.toId, -payment.amountPaise);
+  });
+
+  return debts;
+}
+
+function calculateDirectSettlements() {
+  const debts = getDirectDebtMap();
+  const settlements = [];
+  Object.entries(debts).forEach(([key, netPaise]) => {
+    if (netPaise === 0) return;
+    const [a, b] = key.split("|");
+    if (netPaise > 0) {
+      settlements.push({ fromId: a, toId: b, amountPaise: netPaise });
+    } else {
+      settlements.push({ fromId: b, toId: a, amountPaise: -netPaise });
+    }
+  });
+  return settlements;
+}
+
+function getDirectAmountOwed(fromId, toId) {
+  const debts = getDirectDebtMap();
+  if (fromId < toId) {
+    return debts[`${fromId}|${toId}`] || 0;
+  }
+  return -(debts[`${toId}|${fromId}`] || 0);
+}
+
+function describeSummaryLine(memberId, summary) {
+  const name = getMemberName(memberId);
+  const parts = [
+    `paid ${formatMoney(summary.paidPaise)}`,
+    `used ${formatMoney(summary.sharePaise)}`,
+  ];
+  if (summary.sentPaise > 0) {
+    parts.push(`already sent ${formatMoney(summary.sentPaise)}`);
+  }
+  if (summary.receivedPaise > 0) {
+    parts.push(`already received ${formatMoney(summary.receivedPaise)}`);
+  }
+
+  let outcome = "is settled up";
+  if (summary.netPaise < 0) {
+    outcome = `owes ${formatMoney(-summary.netPaise)} overall`;
+  } else if (summary.netPaise > 0) {
+    outcome = `is owed ${formatMoney(summary.netPaise)} overall`;
+  }
+
+  return `${name}: ${parts.join(", ")} → ${outcome}.`;
+}
 function calculateSettlements() {
   // Start everyone at a net balance of 0 paise
   const balances = {};
@@ -720,8 +854,23 @@ function renderParticipantsInput(selectedIds = null, savedInputs = {}) {
 }
 
 function renderSettlements() {
+  // Update toggle button highlight and plain-English helper note
+  const viewButtons = balanceViewSwitcher.querySelectorAll(".split-type-btn");
+  viewButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.balanceView === balanceViewMode);
+  });
+
+  balanceViewNote.textContent =
+    balanceViewMode === "simplified"
+      ? 'Combines debts so everyone makes fewer transfers. Tap "See why" on any line to check the math.'
+      : 'Shows exact bills between each pair of people (no combining).';
+
   settlementList.innerHTML = "";
-  const settlements = calculateSettlements();
+  const settlements =
+    balanceViewMode === "direct"
+      ? calculateDirectSettlements()
+      : calculateSettlements();
+  const summaries = computeMemberSummaries();
 
   if (settlements.length === 0) {
     const item = document.createElement("li");
@@ -735,6 +884,9 @@ function renderSettlements() {
     const item = document.createElement("li");
     item.className = "settlement-item";
 
+    const topRow = document.createElement("div");
+    topRow.className = "settlement-top-row";
+
     const text = document.createElement("span");
     text.textContent = `${getMemberName(s.fromId)} owes ${getMemberName(s.toId)}`;
 
@@ -745,6 +897,11 @@ function renderSettlements() {
     amount.className = "expense-amount";
     amount.textContent = formatMoney(s.amountPaise);
 
+    const whyBtn = document.createElement("button");
+    whyBtn.type = "button";
+    whyBtn.className = "why-btn";
+    whyBtn.textContent = "See why";
+
     const payBtn = document.createElement("button");
     payBtn.type = "button";
     payBtn.className = "pay-btn";
@@ -754,10 +911,51 @@ function renderSettlements() {
     );
 
     rightSide.appendChild(amount);
+    rightSide.appendChild(whyBtn);
     rightSide.appendChild(payBtn);
 
-    item.appendChild(text);
-    item.appendChild(rightSide);
+    topRow.appendChild(text);
+    topRow.appendChild(rightSide);
+
+    // Plain-English explanation box (hidden until the user taps "See why")
+    const whyBox = document.createElement("div");
+    whyBox.className = "why-box";
+    whyBox.hidden = true;
+
+    const fromLine = document.createElement("p");
+    fromLine.textContent = describeSummaryLine(s.fromId, summaries[s.fromId]);
+    whyBox.appendChild(fromLine);
+
+    const toLine = document.createElement("p");
+    toLine.textContent = describeSummaryLine(s.toId, summaries[s.toId]);
+    whyBox.appendChild(toLine);
+
+    if (balanceViewMode === "simplified") {
+      const directPaise = getDirectAmountOwed(s.fromId, s.toId);
+      if (directPaise !== s.amountPaise) {
+        const directLine = document.createElement("p");
+        directLine.className = "why-highlight";
+        const fromName = getMemberName(s.fromId);
+        const toName = getMemberName(s.toId);
+        const directText =
+          directPaise > 0
+            ? `${fromName} owed ${toName} ${formatMoney(directPaise)} directly`
+            : directPaise < 0
+              ? `${toName} owed ${fromName} ${formatMoney(-directPaise)} directly`
+              : `${fromName} and ${toName} had no direct bills together`;
+        directLine.textContent = `Heads up: ${directText}. Debts were combined across the group so fewer people have to make transfers.`;
+        whyBox.appendChild(directLine);
+      }
+    }
+
+    whyBtn.addEventListener("click", () => {
+      const willShow = whyBox.hidden;
+      whyBox.hidden = !willShow;
+      whyBtn.textContent = willShow ? "Hide why" : "See why";
+    });
+
+    item.appendChild(topRow);
+    item.appendChild(whyBox);
     settlementList.appendChild(item);
   });
 }
@@ -895,6 +1093,13 @@ memberForm.addEventListener("submit", (event) => {
     memberNameInput.value = "";
     memberNameInput.focus();
   }
+});
+
+balanceViewSwitcher.addEventListener("click", (event) => {
+  const btn = event.target.closest(".split-type-btn");
+  if (!btn) return;
+  balanceViewMode = btn.dataset.balanceView;
+  renderSettlements();
 });
 
 splitTypeSwitcher.addEventListener("click", (event) => {
