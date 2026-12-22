@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Splitr — Simple Expense Splitter</title>
   <!-- Step 2 will create style.css to style this page -->
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <!-- Page Header -->
@@ -28,6 +28,12 @@
           placeholder="e.g., Alex"
           autocomplete="off"
           required
+        />
+        <input
+          type="text"
+          id="member-upi"
+          placeholder="UPI ID (optional, e.g. alex@okaxis)"
+          autocomplete="off"
         />
         <button type="submit">Add Member</button>
       </form>
@@ -97,7 +103,10 @@
 
     <!-- 3. Who Owes Whom (Balances) Section -->
     <section id="balances-section">
-      <h2>Who Owes Whom</h2>
+      <div class="balance-header-row">
+        <h2>Who Owes Whom</h2>
+        <button type="button" id="copy-summary-btn" class="secondary-btn copy-btn">Copy for WhatsApp</button>
+      </div>
       <div class="split-type-switcher" id="balance-view-switcher" role="group" aria-label="Balance view">
         <button type="button" class="split-type-btn active" data-balance-view="simplified">Fewest payments</button>
         <button type="button" class="split-type-btn" data-balance-view="direct">Direct (no combining)</button>
@@ -155,6 +164,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

@@ -31,8 +31,9 @@ let currentSplitType = "equal";
 // When editing an existing expense, holds its id; null when adding a new one
 let editingExpenseId = null;
 
-// Holds a payment waiting for user confirmation in the dialog
-let pendingPayment = null;
+// Holds a pending action waiting for user confirmation in the dialog
+// { type: "markPaid", fromId, toId, amountPaise } OR { type: "openUpi", fromId, toId, amountPaise, upiUrl }
+let pendingAction = null;
 
 // "simplified" (fewest payments) or "direct" (no combining across 3+ people)
 let balanceViewMode = "simplified";
@@ -42,6 +43,7 @@ const currencyLabel = document.getElementById("currency-label");
 
 const memberForm = document.getElementById("member-form");
 const memberNameInput = document.getElementById("member-name");
+const memberUpiInput = document.getElementById("member-upi");
 const memberError = document.getElementById("member-error");
 const memberList = document.getElementById("member-list");
 
@@ -59,13 +61,16 @@ const expenseError = document.getElementById("expense-error");
 
 const balanceViewSwitcher = document.getElementById("balance-view-switcher");
 const balanceViewNote = document.getElementById("balance-view-note");
+const copySummaryBtn = document.getElementById("copy-summary-btn");
 const settlementList = document.getElementById("settlement-list");
 const expenseList = document.getElementById("expense-list");
 const paymentList = document.getElementById("payment-list");
 const resetBtn = document.getElementById("reset-btn");
 
 const confirmBackdrop = document.getElementById("confirm-backdrop");
+const confirmTitle = document.getElementById("confirm-title");
 const confirmMessage = document.getElementById("confirm-message");
+const confirmNoteWrap = document.getElementById("confirm-note-wrap");
 const paymentNoteInput = document.getElementById("payment-note");
 const confirmOkBtn = document.getElementById("confirm-ok-btn");
 const confirmCancelBtn = document.getElementById("confirm-cancel-btn");
@@ -94,9 +99,76 @@ function formatMoney(amountPaise, currencyCode = CURRENCY.code) {
   }).format(majorAmount);
 }
 
+function getMemberById(memberId) {
+  return state.members.find((m) => m.id === memberId) || null;
+}
+
 function getMemberName(memberId) {
-  const member = state.members.find((m) => m.id === memberId);
+  const member = getMemberById(memberId);
   return member ? member.name : "Unknown";
+}
+
+function buildUpiLink(receiver, amountPaise, payerName) {
+  const amount = (amountPaise / CURRENCY.minorUnitFactor).toFixed(2);
+  const params = new URLSearchParams({
+    pa: receiver.upiId,
+    pn: receiver.name,
+    am: amount,
+    cu: CURRENCY.code,
+    tn: `Splitr settlement from ${payerName}`,
+  });
+  return `upi://pay?${params.toString()}`;
+}
+
+function buildWhatsAppSummary() {
+  const settlements =
+    balanceViewMode === "direct"
+      ? calculateDirectSettlements()
+      : calculateSettlements();
+  const modeLabel =
+    balanceViewMode === "direct" ? "Direct" : "Fewest payments";
+
+  if (settlements.length === 0) {
+    return "Splitr Summary: Everyone is settled up!";
+  }
+
+  const lines = settlements.map((s) => {
+    const fromName = getMemberName(s.fromId);
+    const receiver = getMemberById(s.toId);
+    const toName = receiver ? receiver.name : "Unknown";
+    const upiNote =
+      receiver && receiver.upiId ? ` (UPI: ${receiver.upiId})` : "";
+    return `- ${fromName} owes ${toName} ${formatMoney(s.amountPaise)}${upiNote}`;
+  });
+
+  return `Splitr Summary (${modeLabel})\n${lines.join("\n")}`;
+}
+
+async function copySummaryForWhatsApp() {
+  const text = buildWhatsAppSummary();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error("Clipboard API unavailable");
+    }
+  } catch (err) {
+    // Fallback for browsers that block Clipboard API
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.appendChild(helper);
+    helper.select();
+    document.execCommand("copy");
+    document.body.removeChild(helper);
+  }
+
+  const original = copySummaryBtn.textContent;
+  copySummaryBtn.textContent = "Copied!";
+  setTimeout(() => {
+    copySummaryBtn.textContent = original;
+  }, 1800);
 }
 
 // 5. Persistence (Java backend API when served over HTTP, localStorage fallback for file://)
@@ -156,8 +228,9 @@ async function loadState() {
 }
 
 // 6. Actions (change state, save, then re-render)
-function addMember(rawName) {
+function addMember(rawName, rawUpi = "") {
   const name = rawName.trim();
+  const upiId = rawUpi.trim();
 
   if (!name) {
     memberError.textContent = "Please enter a member name.";
@@ -173,10 +246,25 @@ function addMember(rawName) {
   }
 
   memberError.textContent = "";
-  state.members.push({ id: createId(), name });
+  state.members.push({ id: createId(), name, upiId });
   saveState();
   renderAll();
   return true;
+}
+
+function editMemberUpi(memberId) {
+  const member = getMemberById(memberId);
+  if (!member) return;
+
+  const updated = window.prompt(
+    `Enter UPI ID for ${member.name} (leave blank to clear):`,
+    member.upiId || ""
+  );
+  if (updated === null) return; // User clicked Cancel
+
+  member.upiId = updated.trim();
+  saveState();
+  renderAll();
 }
 
 function computeSplits(amountPaise, splitType, entries) {
@@ -457,26 +545,52 @@ function removeMember(memberId) {
 }
 
 function openPaymentConfirm(fromId, toId, amountPaise) {
-  pendingPayment = { fromId, toId, amountPaise };
+  pendingAction = { type: "markPaid", fromId, toId, amountPaise };
+  confirmTitle.textContent = "Confirm Payment";
   confirmMessage.textContent = `Confirm: did ${getMemberName(fromId)} pay ${getMemberName(toId)} ${formatMoney(amountPaise)}?`;
+  confirmNoteWrap.hidden = false;
   paymentNoteInput.value = "";
+  confirmOkBtn.textContent = "Yes, mark as paid";
+  confirmBackdrop.hidden = false;
+  confirmOkBtn.focus();
+}
+
+function openUpiConfirm(fromId, toId, amountPaise) {
+  const receiver = getMemberById(toId);
+  if (!receiver || !receiver.upiId) return;
+
+  const payerName = getMemberName(fromId);
+  const upiUrl = buildUpiLink(receiver, amountPaise, payerName);
+
+  pendingAction = { type: "openUpi", fromId, toId, amountPaise, upiUrl };
+  confirmTitle.textContent = "Confirm UPI Payment";
+  confirmMessage.textContent = `Open UPI app to pay ${receiver.name} (${receiver.upiId}) ${formatMoney(amountPaise)}?`;
+  confirmNoteWrap.hidden = true;
+  confirmOkBtn.textContent = "Open UPI app";
   confirmBackdrop.hidden = false;
   confirmOkBtn.focus();
 }
 
 function closeConfirmModal() {
-  pendingPayment = null;
+  pendingAction = null;
   confirmBackdrop.hidden = true;
 }
 
-function recordConfirmedPayment() {
-  if (!pendingPayment) return;
+function handleConfirmAction() {
+  if (!pendingAction) return;
+
+  if (pendingAction.type === "openUpi") {
+    const url = pendingAction.upiUrl;
+    closeConfirmModal();
+    window.location.href = url;
+    return;
+  }
 
   state.payments.push({
     id: createId(),
-    fromId: pendingPayment.fromId,
-    toId: pendingPayment.toId,
-    amountPaise: pendingPayment.amountPaise,
+    fromId: pendingAction.fromId,
+    toId: pendingAction.toId,
+    amountPaise: pendingAction.amountPaise,
     currency: CURRENCY.code,
     note: paymentNoteInput.value.trim(),
     paidAt: new Date().toISOString(),
@@ -747,9 +861,28 @@ function renderMembers() {
   } else {
     state.members.forEach((member) => {
       const item = document.createElement("li");
-      const nameSpan = document.createElement("span");
+
+      const info = document.createElement("div");
+      const nameSpan = document.createElement("div");
       nameSpan.className = "member-name";
       nameSpan.textContent = member.name;
+      info.appendChild(nameSpan);
+
+      if (member.upiId) {
+        const upiSpan = document.createElement("div");
+        upiSpan.className = "member-upi";
+        upiSpan.textContent = `UPI: ${member.upiId}`;
+        info.appendChild(upiSpan);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "settlement-right";
+
+      const upiEditBtn = document.createElement("button");
+      upiEditBtn.type = "button";
+      upiEditBtn.className = "edit-btn";
+      upiEditBtn.textContent = member.upiId ? "Edit UPI" : "Add UPI";
+      upiEditBtn.addEventListener("click", () => editMemberUpi(member.id));
 
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
@@ -757,8 +890,11 @@ function renderMembers() {
       removeBtn.textContent = "Remove";
       removeBtn.addEventListener("click", () => removeMember(member.id));
 
-      item.appendChild(nameSpan);
-      item.appendChild(removeBtn);
+      actions.appendChild(upiEditBtn);
+      actions.appendChild(removeBtn);
+
+      item.appendChild(info);
+      item.appendChild(actions);
       memberList.appendChild(item);
     });
   }
@@ -902,6 +1038,21 @@ function renderSettlements() {
     whyBtn.className = "why-btn";
     whyBtn.textContent = "See why";
 
+    rightSide.appendChild(amount);
+    rightSide.appendChild(whyBtn);
+
+    const receiver = getMemberById(s.toId);
+    if (receiver && receiver.upiId) {
+      const upiBtn = document.createElement("button");
+      upiBtn.type = "button";
+      upiBtn.className = "upi-btn";
+      upiBtn.textContent = "Pay via UPI";
+      upiBtn.addEventListener("click", () =>
+        openUpiConfirm(s.fromId, s.toId, s.amountPaise)
+      );
+      rightSide.appendChild(upiBtn);
+    }
+
     const payBtn = document.createElement("button");
     payBtn.type = "button";
     payBtn.className = "pay-btn";
@@ -910,8 +1061,6 @@ function renderSettlements() {
       openPaymentConfirm(s.fromId, s.toId, s.amountPaise)
     );
 
-    rightSide.appendChild(amount);
-    rightSide.appendChild(whyBtn);
     rightSide.appendChild(payBtn);
 
     topRow.appendChild(text);
@@ -1088,12 +1237,15 @@ function renderAll() {
 memberForm.addEventListener("submit", (event) => {
   event.preventDefault();
 
-  const added = addMember(memberNameInput.value);
+  const added = addMember(memberNameInput.value, memberUpiInput.value);
   if (added) {
     memberNameInput.value = "";
+    memberUpiInput.value = "";
     memberNameInput.focus();
   }
 });
+
+copySummaryBtn.addEventListener("click", copySummaryForWhatsApp);
 
 balanceViewSwitcher.addEventListener("click", (event) => {
   const btn = event.target.closest(".split-type-btn");
@@ -1148,7 +1300,7 @@ cancelEditBtn.addEventListener("click", () => {
   renderParticipantsInput();
 });
 
-confirmOkBtn.addEventListener("click", recordConfirmedPayment);
+confirmOkBtn.addEventListener("click", handleConfirmAction);
 confirmCancelBtn.addEventListener("click", closeConfirmModal);
 confirmBackdrop.addEventListener("click", (event) => {
   if (event.target === confirmBackdrop) {
