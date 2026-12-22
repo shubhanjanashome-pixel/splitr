@@ -1,68 +1,86 @@
 /* =========================================================
-   Splitr V1 — Stylesheet (style.css)
-   This file controls how index.html looks without touching
-   its structure or logic.
+   Splitr V2 — Sleek Dark Theme (style.css)
+   Obsidian canvas, subtle aurora glow, mint-emerald accents,
+   and crisp high-contrast cards built for zero guesswork.
    ========================================================= */
 
-/* 1. CSS Variables (easy to tweak colors in one place) */
+/* 1. Theme Tokens (change colors in one place) */
 :root {
-  --bg: #f4f6f9;
-  --surface: #ffffff;
-  --text: #1f2937;
-  --muted: #6b7280;
-  --border: #e5e7eb;
-  --primary: #0f766e;      /* Teal accent */
-  --primary-hover: #0d625b;
-  --danger: #b91c1c;       /* Red for errors & delete/reset */
-  --danger-bg: #fef2f2;
-  --positive: #15803d;     /* Green for "settled up" / positive */
-  --positive-bg: #f0fdf4;
-  --radius: 12px;
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  --bg: #080c14;
+  --surface: rgba(17, 24, 39, 0.86);
+  --surface-strong: #111827;
+  --surface-soft: rgba(30, 41, 59, 0.55);
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(45, 212, 191, 0.45);
+  --primary: #2dd4bf;        /* Electric mint */
+  --primary-2: #34d399;      /* Emerald gradient partner */
+  --primary-text: #042f2e;   /* High-contrast dark ink on mint buttons */
+  --positive: #34d399;
+  --positive-bg: rgba(16, 185, 129, 0.12);
+  --positive-border: rgba(52, 211, 153, 0.3);
+  --danger: #fb7185;         /* Soft coral-red */
+  --danger-bg: rgba(244, 63, 94, 0.12);
+  --danger-border: rgba(251, 113, 133, 0.32);
+  --upi: #6366f1;            /* Electric indigo for UPI */
+  --upi-hover: #4f46e5;
+  --radius: 16px;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
 
-/* 2. Reset & Base Rules */
+/* 2. Reset & Base */
 * {
-  /* Ensures padding and borders are included inside an element's width */
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background-color: var(--bg);
   color: var(--text);
   line-height: 1.5;
+  background-color: var(--bg);
+  /* Subtle dual aurora glow at the top for a catchy, unique dark feel */
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(45, 212, 191, 0.16), transparent 42%),
+    radial-gradient(circle at 82% 6%, rgba(99, 102, 241, 0.15), transparent 40%);
+  background-attachment: fixed;
 }
 
 /* 3. Header & Footer */
 header {
   text-align: center;
-  padding: 2rem 1rem 1rem;
+  padding: 2.5rem 1rem 1.25rem;
 }
 
 header h1 {
   margin: 0;
-  font-size: 2rem;
-  color: var(--primary);
-  letter-spacing: -0.02em;
+  font-size: 2.5rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  background: linear-gradient(95deg, var(--primary), #6ee7b7, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 header p {
-  margin: 0.25rem 0 0;
+  margin: 0.35rem 0 0;
   color: var(--muted);
+  font-size: 1rem;
 }
 
 footer {
   text-align: center;
-  padding: 1.5rem 1rem 2.5rem;
+  padding: 1.75rem 1rem 2.75rem;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
 }
 
-/* 4. Main Layout (centered column of cards) */
+/* 4. Main Layout (centered column of elevated dark cards) */
 main {
-  max-width: 720px;
+  max-width: 740px;
   margin: 0 auto;
   padding: 0 1rem;
   display: flex;
@@ -70,23 +88,27 @@ main {
   gap: 1.25rem;
 }
 
-/* Each <section> becomes a clean white card */
 section {
   background-color: var(--surface);
+  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1.25rem 1.5rem;
+  padding: 1.35rem 1.5rem;
   box-shadow: var(--shadow);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 section h2 {
   margin: 0 0 1rem;
   font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
 }
 
-/* Keep the bottom reset button centered without a heavy card look */
 #controls-section {
   background: transparent;
+  backdrop-filter: none;
   border: none;
   box-shadow: none;
   text-align: center;
@@ -97,10 +119,9 @@ section h2 {
 form {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
-/* Put the member input and button side-by-side */
 #member-form {
   flex-direction: row;
   flex-wrap: wrap;
@@ -117,50 +138,67 @@ form {
   min-width: 180px;
 }
 
+#member-upi {
+  flex: 1;
+  min-width: 210px;
+}
+
 label,
 legend {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 600;
-  color: var(--text);
+  color: #cbd5e1;
 }
 
 input[type="text"],
 input[type="number"],
 select {
   width: 100%;
-  padding: 0.6rem 0.75rem;
+  padding: 0.65rem 0.85rem;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 1rem;
+  border-radius: 10px;
+  font-size: 0.98rem;
   font-family: inherit;
-  background-color: #fff;
+  background-color: rgba(8, 12, 20, 0.72);
   color: var(--text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Clear highlight when a user clicks/tabs into a field */
+input::placeholder {
+  color: #64748b;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
 input:focus,
 select:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
 }
 
-/* Expense participant checkboxes box */
+/* Split options box */
 fieldset {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
   margin: 0;
+  background-color: rgba(8, 12, 20, 0.35);
 }
 
 legend {
-  padding: 0 0.35rem;
+  padding: 0 0.45rem;
 }
 
 #expense-participants {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem 1.25rem;
+  gap: 0.55rem 1.25rem;
   margin-top: 0.35rem;
 }
 
@@ -173,35 +211,10 @@ legend {
 .participant-option {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   font-weight: 500;
-  cursor: pointer;
-}
-
-.split-type-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.35rem 0 0.75rem;
-}
-
-.split-type-btn {
-  padding: 0.4rem 0.75rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  background-color: #f3f4f6;
   color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.split-type-btn:hover {
-  background-color: #e5e7eb;
-}
-
-.split-type-btn.active {
-  background-color: var(--primary);
-  color: #ffffff;
-  border-color: var(--primary);
+  cursor: pointer;
 }
 
 .participant-row {
@@ -210,18 +223,18 @@ legend {
   justify-content: space-between;
   gap: 0.75rem;
   width: 100%;
-  padding: 0.2rem 0;
+  padding: 0.25rem 0;
 }
 
 .split-input-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
 }
 
 .split-value-input {
-  width: 100px;
-  padding: 0.35rem 0.5rem;
+  width: 105px;
+  padding: 0.4rem 0.6rem;
   font-size: 0.9rem;
 }
 
@@ -231,62 +244,132 @@ legend {
   min-width: 1.5rem;
 }
 
-/* 6. Buttons */
-button {
-  padding: 0.65rem 1.1rem;
-  border: none;
-  border-radius: 8px;
-  font-size: 0.95rem;
+/* 6. Pill Switchers */
+.split-type-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.split-type-btn {
+  padding: 0.42rem 0.85rem;
+  font-size: 0.84rem;
   font-weight: 600;
+  border-radius: 999px;
+  background-color: rgba(30, 41, 59, 0.75);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.split-type-btn:hover {
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.35);
+  background-color: rgba(51, 65, 85, 0.75);
+}
+
+.split-type-btn.active {
+  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  color: var(--primary-text);
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(45, 212, 191, 0.28);
+}
+
+/* 7. Buttons */
+button {
+  padding: 0.65rem 1.15rem;
+  border: none;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  font-weight: 700;
   font-family: inherit;
   cursor: pointer;
-  background-color: var(--primary);
-  color: #ffffff;
-  transition: background-color 0.15s ease;
+  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  color: var(--primary-text);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 button:hover {
-  background-color: var(--primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(45, 212, 191, 0.25);
 }
 
-/* Secondary red-outline style for destructive actions */
+button:active {
+  transform: translateY(0);
+}
+
 #reset-btn,
 .delete-btn {
-  background-color: transparent;
+  background: transparent;
   color: var(--danger);
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger-border);
+  box-shadow: none;
 }
 
 #reset-btn:hover,
 .delete-btn:hover {
   background-color: var(--danger-bg);
-}
-
-.delete-btn {
-  padding: 0.3rem 0.6rem;
-  font-size: 0.8rem;
+  box-shadow: none;
 }
 
 .edit-btn,
 .secondary-btn {
-  background-color: transparent;
+  background: rgba(45, 212, 191, 0.08);
   color: var(--primary);
-  border: 1px solid #99f6e4;
+  border: 1px solid rgba(45, 212, 191, 0.32);
+  box-shadow: none;
 }
 
 .edit-btn:hover,
 .secondary-btn:hover {
-  background-color: #f0fdfa;
+  background: rgba(45, 212, 191, 0.16);
+  box-shadow: none;
 }
 
-.edit-btn {
-  padding: 0.3rem 0.6rem;
+.pay-btn {
+  padding: 0.38rem 0.72rem;
+  font-size: 0.8rem;
+  background: linear-gradient(135deg, #10b981, #34d399);
+  color: #022c22;
+}
+
+.upi-btn {
+  padding: 0.38rem 0.7rem;
+  font-size: 0.8rem;
+  background: linear-gradient(135deg, var(--upi), #818cf8);
+  color: #ffffff;
+}
+
+.upi-btn:hover {
+  background: linear-gradient(135deg, var(--upi-hover), var(--upi));
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);
+}
+
+.why-btn {
+  padding: 0.38rem 0.68rem;
+  font-size: 0.8rem;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.why-btn:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.edit-btn,
+.delete-btn,
+.copy-btn {
+  padding: 0.35rem 0.65rem;
   font-size: 0.8rem;
 }
 
 .form-actions {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.65rem;
   flex-wrap: wrap;
 }
 
@@ -295,45 +378,69 @@ button:hover {
 }
 
 .editing-mode {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16), var(--shadow);
 }
 
-/* Settlement action buttons */
-.settlement-right {
+/* 8. Lists, Balances & Cards */
+.balance-header-row {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
+  margin-bottom: 0.5rem;
 }
 
-.pay-btn {
-  padding: 0.35rem 0.7rem;
-  font-size: 0.82rem;
-  background-color: var(--positive);
+.balance-header-row h2 {
+  margin: 0;
 }
 
-.pay-btn:hover {
-  background-color: #166534;
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.8rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
-.why-btn {
-  padding: 0.35rem 0.65rem;
-  font-size: 0.82rem;
-  background-color: transparent;
-  color: var(--muted);
+li {
+  padding: 0.75rem 0.95rem;
   border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--surface-soft);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
 }
 
-.why-btn:hover {
-  background-color: #f3f4f6;
-  color: var(--text);
+.empty-state {
+  color: var(--muted);
+  font-style: italic;
+  background-color: transparent;
+  border-style: dashed;
+}
+
+.settled-message {
+  color: var(--positive);
+  background-color: var(--positive-bg);
+  border-color: var(--positive-border);
+  font-weight: 700;
+}
+
+.payment-item {
+  background-color: var(--positive-bg);
+  border-color: var(--positive-border);
 }
 
 .settlement-item {
   flex-direction: column;
   align-items: stretch;
-  gap: 0.5rem;
+  gap: 0.55rem;
+  background: rgba(15, 23, 42, 0.75);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .settlement-top-row {
@@ -344,13 +451,44 @@ button:hover {
   flex-wrap: wrap;
 }
 
+.settlement-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.member-name {
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.member-upi {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.expense-meta {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.expense-amount {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #5eead4;
+  letter-spacing: -0.01em;
+}
+
+/* Plain-English "See why" box */
 .why-box {
-  background-color: #f9fafb;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.65rem 0.85rem;
-  font-size: 0.88rem;
-  color: var(--text);
+  background-color: rgba(8, 12, 20, 0.72);
+  border: 1px solid rgba(45, 212, 191, 0.24);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.87rem;
+  color: #e2e8f0;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
@@ -366,57 +504,27 @@ button:hover {
 
 .why-highlight {
   color: var(--primary);
-  font-weight: 500;
+  font-weight: 600;
 }
 
-.balance-header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
+/* Error messages */
+[role="alert"] {
+  margin: 0.5rem 0 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+  min-height: 1.25rem;
 }
 
-.balance-header-row h2 {
-  margin: 0;
+[role="alert"]:empty {
+  display: none;
 }
 
-.copy-btn {
-  padding: 0.35rem 0.7rem;
-  font-size: 0.82rem;
-}
-
-.upi-btn {
-  padding: 0.35rem 0.65rem;
-  font-size: 0.82rem;
-  background-color: #1d4ed8;
-}
-
-.upi-btn:hover {
-  background-color: #1e40af;
-}
-
-.member-upi {
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-
-#member-upi {
-  flex: 1;
-  min-width: 190px;
-}
-
-.payment-item {
-  background-color: var(--positive-bg);
-  border-color: #bbf7d0;
-}
-
-/* Simple Confirmation Modal */
+/* 9. Confirmation Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(17, 24, 39, 0.45);
+  background-color: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -430,30 +538,32 @@ button:hover {
 
 .modal-card {
   width: 100%;
-  max-width: 420px;
-  background-color: var(--surface);
+  max-width: 430px;
+  background-color: var(--surface-strong);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 1.5rem;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .modal-card h3 {
   margin: 0;
   font-size: 1.2rem;
+  color: #f8fafc;
 }
 
 .modal-card p {
   margin: 0;
   color: var(--text);
-  font-size: 1rem;
+  font-size: 0.98rem;
 }
 
 .modal-actions {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.65rem;
   margin-top: 0.25rem;
 }
 
@@ -461,74 +571,12 @@ button:hover {
   flex: 1;
 }
 
-/* 7. Lists & Feedback Messages */
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0.75rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-li {
-  padding: 0.65rem 0.85rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background-color: #fafafa;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-/* Helper classes that JavaScript will apply in Steps 3–5 */
-.empty-state {
-  color: var(--muted);
-  font-style: italic;
-  background-color: transparent;
-  border-style: dashed;
-}
-
-.settled-message {
-  color: var(--positive);
-  background-color: var(--positive-bg);
-  border-color: #bbf7d0;
-  font-weight: 600;
-}
-
-.settlement-item {
-  font-weight: 500;
-}
-
-.member-name {
-  font-weight: 500;
-}
-
-.expense-meta {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.expense-amount {
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* Error messages (hidden nicely when empty) */
-[role="alert"] {
-  margin: 0.5rem 0 0;
-  color: var(--danger);
-  font-size: 0.9rem;
-  min-height: 1.25rem;
-}
-
-[role="alert"]:empty {
-  display: none;
-}
-
-/* 8. Small-screen tweak */
+/* 10. Small screens */
 @media (max-width: 480px) {
+  header h1 {
+    font-size: 2rem;
+  }
+
   section {
     padding: 1rem;
   }

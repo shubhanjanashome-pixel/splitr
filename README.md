@@ -23,13 +23,16 @@ Double-click `index.html` to open it directly in any web browser (falls back to 
 - `app.js` — App logic, split calculations (in integer paise), and backend API calls
 - `.gitignore` — Keeps temporary OS/editor/Java `.class` files and `data.json` out of Git
 
-## Version 1 Features
+## Version 2 Features
 
-- Add and remove members (prevents removing members used in existing expenses)
-- Log expenses in INR (`₹`) with equal splits across selected members
-- View simplified **Who Owes Whom** settlements
-- View and delete expense history
-- Automatic local saving in browser `localStorage` + Reset All Data button
+- **Zero-dependency Java Backend (`Server.java`)** with `GET /api/health`, `GET /api/data`, `PUT /api/data`, validation, 1 MB limit, and automatic `data.json.bak` backups
+- **Flexible Splits:** Equally, Exact `₹`, Percentages (`%`), and Shares (`1x`, `2x`, ...) with exact integer paise math
+- **Edit Expenses** in place (with Cancel Edit mode)
+- **Mark as Paid (Settle Up)** with a clear confirmation popup, **Recent Payments** history, and **Undo**
+- **Plain-English "See why" Breakdown** + toggle between **Fewest payments** and **Direct (no combining)**
+- **One-Tap UPI Settlement Link** (supports GPay, PhonePe, Paytm, FamPay `@fam`, etc.) with confirmation step
+- **Copy for WhatsApp** summary button
+- **Sleek Dark Theme** with obsidian-aurora backdrop, mint-emerald accents, and tabular numbers
 
 ## Current Defaults
 
