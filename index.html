@@ -74,8 +74,14 @@
         </div>
 
         <fieldset id="split-between-group">
-          <legend>Split equally between</legend>
-          <!-- JavaScript will render checkboxes here (all checked by default) -->
+          <legend>How should we split it?</legend>
+          <div class="split-type-switcher" id="split-type-switcher" role="group" aria-label="Split method">
+            <button type="button" class="split-type-btn active" data-split-type="equal">Equally</button>
+            <button type="button" class="split-type-btn" data-split-type="exact">Exact ₹</button>
+            <button type="button" class="split-type-btn" data-split-type="percent">Percentages (%)</button>
+            <button type="button" class="split-type-btn" data-split-type="shares">Shares</button>
+          </div>
+          <!-- JavaScript will render checkboxes (and inputs when needed) here -->
           <div id="expense-participants">
             <p>Add members first to choose who splits this expense.</p>
           </div>

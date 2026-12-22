@@ -178,6 +178,59 @@ legend {
   cursor: pointer;
 }
 
+.split-type-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.split-type-btn {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background-color: #f3f4f6;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.split-type-btn:hover {
+  background-color: #e5e7eb;
+}
+
+.split-type-btn.active {
+  background-color: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.participant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.2rem 0;
+}
+
+.split-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.split-value-input {
+  width: 100px;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.9rem;
+}
+
+.split-unit {
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-width: 1.5rem;
+}
+
 /* 6. Buttons */
 button {
   padding: 0.65rem 1.1rem;

@@ -21,8 +21,12 @@ const IS_SERVER_MODE = window.location.protocol.startsWith("http");
 // 2. App State (single source of truth for all data)
 let state = {
   members: [],  // Each member: { id: string, name: string }
-  expenses: [], // Each expense: { id, description, amountPaise, currency, payerId, participantIds, createdAt }
+  expenses: [], // Each expense: { id, description, amountPaise, currency, payerId, participantIds, splitType, splitInputs, splits, createdAt }
+  payments: [], // Will be used in Step 4 (Mark as Paid)
 };
+
+// Currently selected split method in the Add Expense form
+let currentSplitType = "equal";
 
 // 3. DOM Elements (grabbed once so we can reuse them cleanly)
 const currencyLabel = document.getElementById("currency-label");
@@ -36,6 +40,7 @@ const expenseForm = document.getElementById("expense-form");
 const expenseDescriptionInput = document.getElementById("expense-description");
 const expenseAmountInput = document.getElementById("expense-amount");
 const expensePayerSelect = document.getElementById("expense-payer");
+const splitTypeSwitcher = document.getElementById("split-type-switcher");
 const expenseParticipantsBox = document.getElementById("expense-participants");
 const expenseError = document.getElementById("expense-error");
 
@@ -77,6 +82,7 @@ function parseState(raw) {
   return {
     members: Array.isArray(raw.members) ? raw.members : [],
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
   };
 }
 
@@ -123,7 +129,7 @@ async function loadState() {
     state = parseState(JSON.parse(saved));
   } catch (err) {
     console.warn("Could not read saved data; starting fresh.", err);
-    state = { members: [], expenses: [] };
+    state = { members: [], expenses: [], payments: [] };
   }
 }
 
@@ -151,7 +157,142 @@ function addMember(rawName) {
   return true;
 }
 
-function addExpense({ description, rawAmount, payerId, participantIds }) {
+function computeSplits(amountPaise, splitType, entries) {
+  // entries: array of { memberId, rawValue } for checked participants
+  const count = entries.length;
+  const splits = {};
+  const splitInputs = {};
+
+  if (count === 0) {
+    return { splits, splitInputs, error: "Pick at least one person to split this expense." };
+  }
+
+  if (splitType === "equal") {
+    const baseShare = Math.floor(amountPaise / count);
+    const remainder = amountPaise % count;
+    entries.forEach((entry, index) => {
+      splits[entry.memberId] = baseShare + (index < remainder ? 1 : 0);
+    });
+    return { splits, splitInputs, error: null };
+  }
+
+  if (splitType === "exact") {
+    let totalAssignedPaise = 0;
+    for (const entry of entries) {
+      const value = Number(entry.rawValue);
+      if (!Number.isFinite(value) || value < 0) {
+        return {
+          splits,
+          splitInputs,
+          error: `Enter a valid amount for ${getMemberName(entry.memberId)}.`,
+        };
+      }
+      const paise = toMinorUnits(value);
+      splits[entry.memberId] = paise;
+      splitInputs[entry.memberId] = value;
+      totalAssignedPaise += paise;
+    }
+
+    if (totalAssignedPaise !== amountPaise) {
+      return {
+        splits,
+        splitInputs,
+        error: `Exact amounts add up to ${formatMoney(totalAssignedPaise)}, but the bill is ${formatMoney(amountPaise)}.`,
+      };
+    }
+    return { splits, splitInputs, error: null };
+  }
+
+  if (splitType === "percent") {
+    let totalPercent = 0;
+    const values = [];
+
+    for (const entry of entries) {
+      const pct = Number(entry.rawValue);
+      if (!Number.isFinite(pct) || pct < 0) {
+        return {
+          splits,
+          splitInputs,
+          error: `Enter a valid percentage for ${getMemberName(entry.memberId)}.`,
+        };
+      }
+      totalPercent += pct;
+      splitInputs[entry.memberId] = pct;
+      values.push({ memberId: entry.memberId, pct });
+    }
+
+    if (Math.abs(totalPercent - 100) > 0.01) {
+      return {
+        splits,
+        splitInputs,
+        error: `Percentages add up to ${totalPercent.toFixed(2)}%, not 100%.`,
+      };
+    }
+
+    // Allocate integer paise, giving any 1-paisa rounding leftover to the first entries
+    let allocated = 0;
+    values.forEach((v) => {
+      const share = Math.floor((amountPaise * v.pct) / 100);
+      splits[v.memberId] = share;
+      allocated += share;
+    });
+    let leftover = amountPaise - allocated;
+    for (let i = 0; i < values.length && leftover > 0; i++) {
+      splits[values[i].memberId] += 1;
+      leftover -= 1;
+    }
+    return { splits, splitInputs, error: null };
+  }
+
+  if (splitType === "shares") {
+    let totalShares = 0;
+    const values = [];
+
+    for (const entry of entries) {
+      const shareCount = Number(entry.rawValue);
+      if (!Number.isFinite(shareCount) || shareCount <= 0) {
+        return {
+          splits,
+          splitInputs,
+          error: `Enter a share greater than 0 for ${getMemberName(entry.memberId)}.`,
+        };
+      }
+      totalShares += shareCount;
+      splitInputs[entry.memberId] = shareCount;
+      values.push({ memberId: entry.memberId, shareCount });
+    }
+
+    let allocated = 0;
+    values.forEach((v) => {
+      const share = Math.floor((amountPaise * v.shareCount) / totalShares);
+      splits[v.memberId] = share;
+      allocated += share;
+    });
+    let leftover = amountPaise - allocated;
+    for (let i = 0; i < values.length && leftover > 0; i++) {
+      splits[values[i].memberId] += 1;
+      leftover -= 1;
+    }
+    return { splits, splitInputs, error: null };
+  }
+
+  return { splits, splitInputs, error: "Unknown split type." };
+}
+
+function getSplitTypeLabel(splitType) {
+  switch (splitType) {
+    case "exact":
+      return "Exact ₹";
+    case "percent":
+      return "Percentages";
+    case "shares":
+      return "Shares";
+    default:
+      return "Equal";
+  }
+}
+
+function addExpense({ description, rawAmount, payerId, splitType, entries }) {
   const cleanDescription = description.trim();
   const parsedAmount = Number(rawAmount);
 
@@ -181,11 +322,13 @@ function addExpense({ description, rawAmount, payerId, participantIds }) {
     return false;
   }
 
-  if (participantIds.length === 0) {
-    expenseError.textContent = "Select at least one member to split this expense.";
+  const { splits, splitInputs, error } = computeSplits(amountPaise, splitType, entries);
+  if (error) {
+    expenseError.textContent = error;
     return false;
   }
 
+  const participantIds = entries.map((e) => e.memberId);
   expenseError.textContent = "";
   state.expenses.push({
     id: createId(),
@@ -194,6 +337,9 @@ function addExpense({ description, rawAmount, payerId, participantIds }) {
     currency: CURRENCY.code,
     payerId,
     participantIds,
+    splitType,
+    splitInputs,
+    splits,
     createdAt: new Date().toISOString(),
   });
 
@@ -236,7 +382,7 @@ function resetAllData() {
   );
   if (!confirmed) return;
 
-  state = { members: [], expenses: [] };
+  state = { members: [], expenses: [], payments: [] };
   memberError.textContent = "";
   expenseError.textContent = "";
   localStorage.removeItem(STORAGE_KEY);
@@ -262,17 +408,22 @@ function calculateSettlements() {
       balances[expense.payerId] += expense.amountPaise;
     }
 
-    // Divide evenly in integer paise so no money is ever lost to rounding
-    const baseShare = Math.floor(expense.amountPaise / count);
-    const remainder = expense.amountPaise % count;
-
-    expense.participantIds.forEach((memberId, index) => {
-      if (balances[memberId] === undefined) return;
-      // Give the leftover 1 paisa each to the first `remainder` participants
-      // Example: ₹100.00 / 3 -> ₹33.34, ₹33.33, ₹33.33
-      const share = baseShare + (index < remainder ? 1 : 0);
-      balances[memberId] -= share;
-    });
+    // Use saved exact splits if available (V2); fall back to equal split for older V1 expenses
+    if (expense.splits && Object.keys(expense.splits).length > 0) {
+      Object.entries(expense.splits).forEach(([memberId, sharePaise]) => {
+        if (balances[memberId] !== undefined) {
+          balances[memberId] -= sharePaise;
+        }
+      });
+    } else {
+      const baseShare = Math.floor(expense.amountPaise / count);
+      const remainder = expense.amountPaise % count;
+      expense.participantIds.forEach((memberId, index) => {
+        if (balances[memberId] === undefined) return;
+        const share = baseShare + (index < remainder ? 1 : 0);
+        balances[memberId] -= share;
+      });
+    }
   });
 
   // Separate members into debtors (owe money) and creditors (are owed money)
@@ -363,31 +514,75 @@ function renderMembers() {
     });
   }
 
-  // Keep the "Split equally between" checkboxes in sync (all checked by default)
+  // Keep the "How should we split it?" rows in sync (all checked by default)
+  renderParticipantsInput();
+}
+
+function renderParticipantsInput() {
+  // Update active button state in the 4-button switcher
+  const buttons = splitTypeSwitcher.querySelectorAll(".split-type-btn");
+  buttons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.splitType === currentSplitType);
+  });
+
   expenseParticipantsBox.innerHTML = "";
   if (state.members.length === 0) {
     const hint = document.createElement("p");
     hint.textContent = "Add members first to choose who splits this expense.";
     expenseParticipantsBox.appendChild(hint);
-  } else {
-    state.members.forEach((member) => {
-      const label = document.createElement("label");
-      label.className = "participant-option";
-
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.name = "participants";
-      checkbox.value = member.id;
-      checkbox.checked = true; // Default: split equally across everyone
-
-      const text = document.createElement("span");
-      text.textContent = member.name;
-
-      label.appendChild(checkbox);
-      label.appendChild(text);
-      expenseParticipantsBox.appendChild(label);
-    });
+    return;
   }
+
+  state.members.forEach((member) => {
+    const row = document.createElement("div");
+    row.className = "participant-row";
+
+    const label = document.createElement("label");
+    label.className = "participant-option";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "participants";
+    checkbox.value = member.id;
+    checkbox.checked = true; // Default: split across everyone
+
+    const text = document.createElement("span");
+    text.textContent = member.name;
+
+    label.appendChild(checkbox);
+    label.appendChild(text);
+    row.appendChild(label);
+
+    // Show a value input box only for Exact ₹, Percentages (%), or Shares
+    if (currentSplitType !== "equal") {
+      const inputWrap = document.createElement("div");
+      inputWrap.className = "split-input-wrap";
+
+      const valueInput = document.createElement("input");
+      valueInput.type = "number";
+      valueInput.className = "split-value-input";
+      valueInput.dataset.memberId = member.id;
+      valueInput.step = currentSplitType === "shares" ? "1" : "0.01";
+      valueInput.min = currentSplitType === "shares" ? "1" : "0";
+      if (currentSplitType === "shares") {
+        valueInput.value = "1";
+      } else {
+        valueInput.placeholder = currentSplitType === "percent" ? "0" : "0.00";
+      }
+
+      const unit = document.createElement("span");
+      unit.className = "split-unit";
+      if (currentSplitType === "exact") unit.textContent = CURRENCY.symbol;
+      if (currentSplitType === "percent") unit.textContent = "%";
+      if (currentSplitType === "shares") unit.textContent = "x";
+
+      inputWrap.appendChild(valueInput);
+      inputWrap.appendChild(unit);
+      row.appendChild(inputWrap);
+    }
+
+    expenseParticipantsBox.appendChild(row);
+  });
 }
 
 function renderSettlements() {
@@ -447,7 +642,8 @@ function renderExpenses() {
     const participantNames = expense.participantIds
       .map((id) => getMemberName(id))
       .join(", ");
-    meta.textContent = `Paid by ${payerName} · Split between ${participantNames}`;
+    const splitLabel = getSplitTypeLabel(expense.splitType);
+    meta.textContent = `Paid by ${payerName} · ${splitLabel} split (${participantNames})`;
 
     info.appendChild(title);
     info.appendChild(meta);
@@ -493,19 +689,37 @@ memberForm.addEventListener("submit", (event) => {
   }
 });
 
+splitTypeSwitcher.addEventListener("click", (event) => {
+  const btn = event.target.closest(".split-type-btn");
+  if (!btn) return;
+  currentSplitType = btn.dataset.splitType;
+  expenseError.textContent = "";
+  renderParticipantsInput();
+});
+
 expenseForm.addEventListener("submit", (event) => {
   event.preventDefault();
 
   const checkedBoxes = expenseParticipantsBox.querySelectorAll(
     'input[name="participants"]:checked'
   );
-  const participantIds = Array.from(checkedBoxes).map((box) => box.value);
+  const entries = Array.from(checkedBoxes).map((box) => {
+    const memberId = box.value;
+    const valueInput = expenseParticipantsBox.querySelector(
+      `.split-value-input[data-member-id="${memberId}"]`
+    );
+    return {
+      memberId,
+      rawValue: valueInput ? valueInput.value : "",
+    };
+  });
 
   const added = addExpense({
     description: expenseDescriptionInput.value,
     rawAmount: expenseAmountInput.value,
     payerId: expensePayerSelect.value,
-    participantIds,
+    splitType: currentSplitType,
+    entries,
   });
 
   if (added) {
