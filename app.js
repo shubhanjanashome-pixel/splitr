@@ -28,6 +28,12 @@ let state = {
 // Currently selected split method in the Add Expense form
 let currentSplitType = "equal";
 
+// When editing an existing expense, holds its id; null when adding a new one
+let editingExpenseId = null;
+
+// Holds a payment waiting for user confirmation in the dialog
+let pendingPayment = null;
+
 // 3. DOM Elements (grabbed once so we can reuse them cleanly)
 const currencyLabel = document.getElementById("currency-label");
 
@@ -36,17 +42,28 @@ const memberNameInput = document.getElementById("member-name");
 const memberError = document.getElementById("member-error");
 const memberList = document.getElementById("member-list");
 
+const expenseFormSection = document.getElementById("expense-form-section");
+const expenseFormTitle = document.getElementById("expense-form-title");
 const expenseForm = document.getElementById("expense-form");
 const expenseDescriptionInput = document.getElementById("expense-description");
 const expenseAmountInput = document.getElementById("expense-amount");
 const expensePayerSelect = document.getElementById("expense-payer");
 const splitTypeSwitcher = document.getElementById("split-type-switcher");
 const expenseParticipantsBox = document.getElementById("expense-participants");
+const expenseSubmitBtn = document.getElementById("expense-submit-btn");
+const cancelEditBtn = document.getElementById("cancel-edit-btn");
 const expenseError = document.getElementById("expense-error");
 
 const settlementList = document.getElementById("settlement-list");
 const expenseList = document.getElementById("expense-list");
+const paymentList = document.getElementById("payment-list");
 const resetBtn = document.getElementById("reset-btn");
+
+const confirmBackdrop = document.getElementById("confirm-backdrop");
+const confirmMessage = document.getElementById("confirm-message");
+const paymentNoteInput = document.getElementById("payment-note");
+const confirmOkBtn = document.getElementById("confirm-ok-btn");
+const confirmCancelBtn = document.getElementById("confirm-cancel-btn");
 
 // 4. Helpers
 function createId() {
@@ -330,39 +347,101 @@ function addExpense({ description, rawAmount, payerId, splitType, entries }) {
 
   const participantIds = entries.map((e) => e.memberId);
   expenseError.textContent = "";
-  state.expenses.push({
-    id: createId(),
-    description: cleanDescription,
-    amountPaise,
-    currency: CURRENCY.code,
-    payerId,
-    participantIds,
-    splitType,
-    splitInputs,
-    splits,
-    createdAt: new Date().toISOString(),
-  });
+
+  if (editingExpenseId) {
+    const index = state.expenses.findIndex((e) => e.id === editingExpenseId);
+    if (index !== -1) {
+      state.expenses[index] = {
+        ...state.expenses[index],
+        description: cleanDescription,
+        amountPaise,
+        currency: CURRENCY.code,
+        payerId,
+        participantIds,
+        splitType,
+        splitInputs,
+        splits,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    resetExpenseFormUI();
+  } else {
+    state.expenses.push({
+      id: createId(),
+      description: cleanDescription,
+      amountPaise,
+      currency: CURRENCY.code,
+      payerId,
+      participantIds,
+      splitType,
+      splitInputs,
+      splits,
+      createdAt: new Date().toISOString(),
+    });
+  }
 
   saveState();
   renderAll();
   return true;
 }
 
+function resetExpenseFormUI() {
+  editingExpenseId = null;
+  currentSplitType = "equal";
+  expenseFormTitle.textContent = "Add an Expense";
+  expenseSubmitBtn.textContent = "Add Expense";
+  cancelEditBtn.hidden = true;
+  expenseFormSection.classList.remove("editing-mode");
+  expenseDescriptionInput.value = "";
+  expenseAmountInput.value = "";
+  expenseError.textContent = "";
+}
+
+function startEditExpense(expenseId) {
+  const expense = state.expenses.find((e) => e.id === expenseId);
+  if (!expense) return;
+
+  editingExpenseId = expense.id;
+  currentSplitType = expense.splitType || "equal";
+
+  expenseFormTitle.textContent = "Edit Expense";
+  expenseSubmitBtn.textContent = "Save Changes";
+  cancelEditBtn.hidden = false;
+  expenseFormSection.classList.add("editing-mode");
+  expenseError.textContent = "";
+
+  expenseDescriptionInput.value = expense.description;
+  expenseAmountInput.value = (expense.amountPaise / CURRENCY.minorUnitFactor).toFixed(2);
+  expensePayerSelect.value = expense.payerId;
+
+  // Render participant rows pre-checked and pre-filled with this expense's saved values
+  renderParticipantsInput(expense.participantIds, expense.splitInputs || {});
+
+  expenseFormSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  expenseDescriptionInput.focus();
+}
+
 function deleteExpense(expenseId) {
   state.expenses = state.expenses.filter((expense) => expense.id !== expenseId);
+  if (editingExpenseId === expenseId) {
+    resetExpenseFormUI();
+  }
   saveState();
   renderAll();
 }
 
 function removeMember(memberId) {
-  // Prevent removing someone who is still referenced by a logged expense
+  // Prevent removing someone who is still referenced by an expense or payment
   const inExpense = state.expenses.some(
     (expense) =>
       expense.payerId === memberId || expense.participantIds.includes(memberId)
   );
-  if (inExpense) {
+  const inPayment = state.payments.some(
+    (payment) => payment.fromId === memberId || payment.toId === memberId
+  );
+  if (inExpense || inPayment) {
     memberError.textContent =
-      "Cannot remove this member because they are part of an existing expense. Delete those expenses first.";
+      "Cannot remove this member because they are part of an existing expense or payment.";
     return;
   }
 
@@ -372,8 +451,49 @@ function removeMember(memberId) {
   renderAll();
 }
 
+function openPaymentConfirm(fromId, toId, amountPaise) {
+  pendingPayment = { fromId, toId, amountPaise };
+  confirmMessage.textContent = `Confirm: did ${getMemberName(fromId)} pay ${getMemberName(toId)} ${formatMoney(amountPaise)}?`;
+  paymentNoteInput.value = "";
+  confirmBackdrop.hidden = false;
+  confirmOkBtn.focus();
+}
+
+function closeConfirmModal() {
+  pendingPayment = null;
+  confirmBackdrop.hidden = true;
+}
+
+function recordConfirmedPayment() {
+  if (!pendingPayment) return;
+
+  state.payments.push({
+    id: createId(),
+    fromId: pendingPayment.fromId,
+    toId: pendingPayment.toId,
+    amountPaise: pendingPayment.amountPaise,
+    currency: CURRENCY.code,
+    note: paymentNoteInput.value.trim(),
+    paidAt: new Date().toISOString(),
+  });
+
+  closeConfirmModal();
+  saveState();
+  renderAll();
+}
+
+function undoPayment(paymentId) {
+  state.payments = state.payments.filter((payment) => payment.id !== paymentId);
+  saveState();
+  renderAll();
+}
+
 function resetAllData() {
-  if (state.members.length === 0 && state.expenses.length === 0) {
+  if (
+    state.members.length === 0 &&
+    state.expenses.length === 0 &&
+    state.payments.length === 0
+  ) {
     return;
   }
 
@@ -383,6 +503,7 @@ function resetAllData() {
   if (!confirmed) return;
 
   state = { members: [], expenses: [], payments: [] };
+  resetExpenseFormUI();
   memberError.textContent = "";
   expenseError.textContent = "";
   localStorage.removeItem(STORAGE_KEY);
@@ -423,6 +544,16 @@ function calculateSettlements() {
         const share = baseShare + (index < remainder ? 1 : 0);
         balances[memberId] -= share;
       });
+    }
+  });
+
+  // Apply recorded "Mark as paid" settlements
+  state.payments.forEach((payment) => {
+    if (balances[payment.fromId] !== undefined) {
+      balances[payment.fromId] += payment.amountPaise;
+    }
+    if (balances[payment.toId] !== undefined) {
+      balances[payment.toId] -= payment.amountPaise;
     }
   });
 
@@ -518,7 +649,7 @@ function renderMembers() {
   renderParticipantsInput();
 }
 
-function renderParticipantsInput() {
+function renderParticipantsInput(selectedIds = null, savedInputs = {}) {
   // Update active button state in the 4-button switcher
   const buttons = splitTypeSwitcher.querySelectorAll(".split-type-btn");
   buttons.forEach((btn) => {
@@ -544,7 +675,8 @@ function renderParticipantsInput() {
     checkbox.type = "checkbox";
     checkbox.name = "participants";
     checkbox.value = member.id;
-    checkbox.checked = true; // Default: split across everyone
+    // If editing, only check members that were part of that expense; otherwise default all checked
+    checkbox.checked = selectedIds ? selectedIds.includes(member.id) : true;
 
     const text = document.createElement("span");
     text.textContent = member.name;
@@ -564,7 +696,9 @@ function renderParticipantsInput() {
       valueInput.dataset.memberId = member.id;
       valueInput.step = currentSplitType === "shares" ? "1" : "0.01";
       valueInput.min = currentSplitType === "shares" ? "1" : "0";
-      if (currentSplitType === "shares") {
+      if (savedInputs[member.id] !== undefined) {
+        valueInput.value = savedInputs[member.id];
+      } else if (currentSplitType === "shares") {
         valueInput.value = "1";
       } else {
         valueInput.placeholder = currentSplitType === "percent" ? "0" : "0.00";
@@ -604,12 +738,26 @@ function renderSettlements() {
     const text = document.createElement("span");
     text.textContent = `${getMemberName(s.fromId)} owes ${getMemberName(s.toId)}`;
 
+    const rightSide = document.createElement("div");
+    rightSide.className = "settlement-right";
+
     const amount = document.createElement("span");
     amount.className = "expense-amount";
     amount.textContent = formatMoney(s.amountPaise);
 
+    const payBtn = document.createElement("button");
+    payBtn.type = "button";
+    payBtn.className = "pay-btn";
+    payBtn.textContent = "Mark as paid";
+    payBtn.addEventListener("click", () =>
+      openPaymentConfirm(s.fromId, s.toId, s.amountPaise)
+    );
+
+    rightSide.appendChild(amount);
+    rightSide.appendChild(payBtn);
+
     item.appendChild(text);
-    item.appendChild(amount);
+    item.appendChild(rightSide);
     settlementList.appendChild(item);
   });
 }
@@ -657,6 +805,12 @@ function renderExpenses() {
     amount.className = "expense-amount";
     amount.textContent = formatMoney(expense.amountPaise, expense.currency);
 
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "edit-btn";
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", () => startEditExpense(expense.id));
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "delete-btn";
@@ -664,6 +818,7 @@ function renderExpenses() {
     deleteBtn.addEventListener("click", () => deleteExpense(expense.id));
 
     rightSide.appendChild(amount);
+    rightSide.appendChild(editBtn);
     rightSide.appendChild(deleteBtn);
 
     item.appendChild(info);
@@ -672,10 +827,63 @@ function renderExpenses() {
   });
 }
 
+function renderPayments() {
+  paymentList.innerHTML = "";
+
+  if (state.payments.length === 0) {
+    const emptyItem = document.createElement("li");
+    emptyItem.className = "empty-state";
+    emptyItem.textContent = "No payments recorded yet.";
+    paymentList.appendChild(emptyItem);
+    return;
+  }
+
+  const newestFirst = [...state.payments].reverse();
+
+  newestFirst.forEach((payment) => {
+    const item = document.createElement("li");
+    item.className = "payment-item";
+
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "member-name";
+    title.textContent = `${getMemberName(payment.fromId)} paid ${getMemberName(payment.toId)}`;
+
+    const meta = document.createElement("div");
+    meta.className = "expense-meta";
+    const dateLabel = new Date(payment.paidAt).toLocaleDateString(CURRENCY.locale);
+    meta.textContent = payment.note ? `${dateLabel} · ${payment.note}` : dateLabel;
+
+    info.appendChild(title);
+    info.appendChild(meta);
+
+    const rightSide = document.createElement("div");
+    rightSide.className = "settlement-right";
+
+    const amount = document.createElement("span");
+    amount.className = "expense-amount";
+    amount.textContent = formatMoney(payment.amountPaise, payment.currency);
+
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "delete-btn";
+    undoBtn.textContent = "Undo";
+    undoBtn.addEventListener("click", () => undoPayment(payment.id));
+
+    rightSide.appendChild(amount);
+    rightSide.appendChild(undoBtn);
+
+    item.appendChild(info);
+    item.appendChild(rightSide);
+    paymentList.appendChild(item);
+  });
+}
+
 function renderAll() {
   renderMembers();
   renderSettlements();
   renderExpenses();
+  renderPayments();
 }
 
 // 9. Event Listeners
@@ -730,6 +938,18 @@ expenseForm.addEventListener("submit", (event) => {
 });
 
 resetBtn.addEventListener("click", resetAllData);
+cancelEditBtn.addEventListener("click", () => {
+  resetExpenseFormUI();
+  renderParticipantsInput();
+});
+
+confirmOkBtn.addEventListener("click", recordConfirmedPayment);
+confirmCancelBtn.addEventListener("click", closeConfirmModal);
+confirmBackdrop.addEventListener("click", (event) => {
+  if (event.target === confirmBackdrop) {
+    closeConfirmModal();
+  }
+});
 
 // 10. App Startup
 async function init() {

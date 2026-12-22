@@ -181,6 +181,8 @@ public class Server {
     private static void sendResponse(HttpExchange exchange, int statusCode, String contentType, byte[] body)
             throws IOException {
         exchange.getResponseHeaders().set("Content-Type", contentType);
+        // Tell the browser not to cache old files while we're actively building
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(statusCode, body.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);

@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Splitr — Simple Expense Splitter</title>
   <!-- Step 2 will create style.css to style this page -->
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <!-- Page Header -->
@@ -40,7 +40,7 @@
 
     <!-- 2. Add Expense Section -->
     <section id="expense-form-section">
-      <h2>Add an Expense</h2>
+      <h2 id="expense-form-title">Add an Expense</h2>
       <form id="expense-form">
         <div>
           <label for="expense-description">Description</label>
@@ -87,7 +87,10 @@
           </div>
         </fieldset>
 
-        <button type="submit">Add Expense</button>
+        <div class="form-actions">
+          <button type="submit" id="expense-submit-btn">Add Expense</button>
+          <button type="button" id="cancel-edit-btn" class="secondary-btn" hidden>Cancel Edit</button>
+        </div>
       </form>
       <p id="expense-error" role="alert"></p>
     </section>
@@ -110,6 +113,15 @@
       </ul>
     </section>
 
+    <!-- 5. Recent Payments (Settle Up History) -->
+    <section id="payments-section">
+      <h2>Recent Payments</h2>
+      <!-- JavaScript will list confirmed "Mark as paid" settlements here -->
+      <ul id="payment-list">
+        <li>No payments recorded yet.</li>
+      </ul>
+    </section>
+
     <!-- Data Controls -->
     <section id="controls-section">
       <button type="button" id="reset-btn">Reset All Data</button>
@@ -120,6 +132,22 @@
     <p>Splitr V1 — Data is saved locally in your browser.</p>
   </footer>
 
-  <script src="app.js"></script>
+  <!-- Confirmation Dialog (reused for Mark as Paid safety check) -->
+  <div id="confirm-backdrop" class="modal-backdrop" hidden>
+    <div id="confirm-modal" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h3 id="confirm-title">Confirm Payment</h3>
+      <p id="confirm-message"></p>
+      <div id="confirm-note-wrap">
+        <label for="payment-note">Note (optional)</label>
+        <input type="text" id="payment-note" placeholder="e.g., Paid via GPay or cash" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="confirm-ok-btn">Yes, mark as paid</button>
+        <button type="button" id="confirm-cancel-btn" class="secondary-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=4"></script>
 </body>
 </html>
