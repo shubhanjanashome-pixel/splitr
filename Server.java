@@ -84,6 +84,8 @@ public class Server {
     static {
         STATIC_FILES.put("/", "index.html");
         STATIC_FILES.put("/index.html", "index.html");
+        STATIC_FILES.put("/login", "login.html");
+        STATIC_FILES.put("/login.html", "login.html");
         STATIC_FILES.put("/style.css", "style.css");
         STATIC_FILES.put("/app.js", "app.js");
         STATIC_FILES.put("/manifest.json", "manifest.json");

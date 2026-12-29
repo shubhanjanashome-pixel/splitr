@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — Splitr</title>
+  <meta name="theme-color" content="#0b0a1a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="style.css?v=19" />
+</head>
+<body>
+  <header>
+    <h1>Splitr</h1>
+    <p>Split shared expenses easily and see who owes whom.</p>
+  </header>
+
+  <main>
+    <section id="auth-screen" class="auth-card">
+      <h2 id="auth-title">Sign in to Splitr</h2>
+      <p class="empty-state-copy">Your groups and expenses are saved privately to your account.</p>
+
+      <div class="split-type-switcher auth-mode-switcher" id="auth-mode-switcher">
+        <button type="button" class="split-type-btn active" data-auth-mode="login">Sign In</button>
+        <button type="button" class="split-type-btn" data-auth-mode="signup">Create Account</button>
+      </div>
+
+      <form id="auth-form">
+        <div>
+          <label for="auth-email">Email</label>
+          <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email" required />
+        </div>
+        <div>
+          <label for="auth-password">Password</label>
+          <input type="password" id="auth-password" placeholder="At least 6 characters" minlength="6" autocomplete="current-password" required />
+        </div>
+        <button type="submit" id="auth-submit-btn">Sign In</button>
+      </form>
+
+      <p id="auth-message" class="auth-message" role="alert"></p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Splitr V3 — Simple, smart expense splitting.</p>
+  </footer>
+
+  <script>
+    const AUTH_SESSION_KEY = "splitr_auth_session";
+    let authMode = "login";
+
+    const authTitle = document.getElementById("auth-title");
+    const authModeSwitcher = document.getElementById("auth-mode-switcher");
+    const authForm = document.getElementById("auth-form");
+    const authEmailInput = document.getElementById("auth-email");
+    const authPasswordInput = document.getElementById("auth-password");
+    const authSubmitBtn = document.getElementById("auth-submit-btn");
+    const authMessage = document.getElementById("auth-message");
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      authModeSwitcher.querySelectorAll(".split-type-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.authMode === mode);
+      });
+      authTitle.textContent = mode === "signup" ? "Create your Splitr account" : "Sign in to Splitr";
+      authSubmitBtn.textContent = mode === "signup" ? "Create Account" : "Sign In";
+      authMessage.className = "auth-message";
+      authMessage.textContent = "";
+    }
+
+    authModeSwitcher.addEventListener("click", (event) => {
+      const btn = event.target.closest(".split-type-btn");
+      if (!btn) return;
+      setAuthMode(btn.dataset.authMode);
+    });
+
+    authForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const email = authEmailInput.value.trim();
+      const password = authPasswordInput.value;
+      authMessage.className = "auth-message";
+      authMessage.textContent = "";
+      authSubmitBtn.disabled = true;
+
+      try {
+        const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await resp.json();
+
+        if (!resp.ok) {
+          authMessage.textContent = data.error || "Sign in failed. Please try again.";
+          return;
+        }
+
+        if (data.needsEmailConfirm) {
+          setAuthMode("login");
+          authMessage.className = "auth-message info";
+          authMessage.textContent = data.message || "Account created! Check your email to confirm, then sign in.";
+          return;
+        }
+
+        localStorage.setItem(
+          AUTH_SESSION_KEY,
+          JSON.stringify({
+            token: data.token,
+            userId: data.userId,
+            email: data.email || email,
+          })
+        );
+
+        // Redirect back to the main app
+        window.location.replace("/");
+      } catch (err) {
+        authMessage.textContent = "Could not reach the server. Please try again.";
+      } finally {
+        authSubmitBtn.disabled = false;
+      }
+    });
+
+    // If auth isn't required or user already has a saved session, go straight to the app
+    (async function checkAlreadySignedIn() {
+      try {
+        const resp = await fetch("/api/auth/status");
+        if (resp.ok) {
+          const info = await resp.json();
+          if (!info.authRequired) {
+            window.location.replace("/");
+            return;
+          }
+        }
+      } catch (err) {
+        // Stay on login page if offline
+      }
+
+      try {
+        const existing = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || "null");
+        if (existing && existing.token) {
+          window.location.replace("/");
+        }
+      } catch (err) {
+        localStorage.removeItem(AUTH_SESSION_KEY);
+      }
+    })();
+  </script>
+</body>
+</html>

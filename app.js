@@ -367,10 +367,11 @@ function setAuthSession(session) {
 }
 
 function setAppLocked(locked) {
-  if (authScreen) authScreen.hidden = !locked;
-  if (groupBar) groupBar.hidden = locked;
-  if (appNav) appNav.hidden = locked;
-  if (mainAppEl) mainAppEl.hidden = locked;
+  if (locked && IS_SERVER_MODE) {
+    // Redirect to the dedicated Sign In page
+    window.location.replace("/login.html");
+    return;
+  }
 
   if (userPill) {
     const showUser = !locked && authRequired && authSession && authSession.email;
@@ -442,11 +443,14 @@ async function handleAuthSubmit(event) {
 
 function handleLogout() {
   setAuthSession(null);
+  if (authRequired && IS_SERVER_MODE) {
+    window.location.replace("/login.html");
+    return;
+  }
   store = parseStore(null);
   syncActiveGroup();
   renderAll();
   setSaveStatus("offline", "Signed out");
-  setAppLocked(true);
 }
 
 async function saveState() {

@@ -4,7 +4,7 @@ FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 
 # Copy project files
-COPY Server.java index.html style.css app.js manifest.json sw.js icon.svg ./
+COPY Server.java index.html login.html style.css app.js manifest.json sw.js icon.svg ./
 
 # Compile the Java backend
 RUN javac Server.java
