@@ -4,12 +4,12 @@
    Always skips /api/* so live backend data stays fresh.
    ========================================================= */
 
-const CACHE_NAME = "splitr-v3-shell-10";
+const CACHE_NAME = "splitr-v3-shell-11";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css?v=17",
-  "./app.js?v=17",
+  "./style.css?v=18",
+  "./app.js?v=18",
   "./manifest.json",
   "./icon.svg",
 ];

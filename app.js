@@ -2299,13 +2299,15 @@ function renderAll() {
 }
 
 // 9. Event Listeners
-authModeSwitcher.addEventListener("click", (event) => {
-  const btn = event.target.closest(".split-type-btn");
-  if (!btn) return;
-  setAuthModeUI(btn.dataset.authMode);
-});
-authForm.addEventListener("submit", handleAuthSubmit);
-logoutBtn.addEventListener("click", handleLogout);
+if (authModeSwitcher) {
+  authModeSwitcher.addEventListener("click", (event) => {
+    const btn = event.target.closest(".split-type-btn");
+    if (!btn) return;
+    setAuthModeUI(btn.dataset.authMode);
+  });
+}
+if (authForm) authForm.addEventListener("submit", handleAuthSubmit);
+if (logoutBtn) logoutBtn.addEventListener("click", handleLogout);
 
 groupSelect.addEventListener("change", () => switchGroup(groupSelect.value));
 groupCurrencySelect.addEventListener("change", () =>
@@ -2432,7 +2434,10 @@ async function init() {
 
   if (IS_SERVER_MODE) {
     try {
-      const resp = await fetch("/api/auth/status");
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const resp = await fetch("/api/auth/status", { signal: controller.signal });
+      clearTimeout(timeoutId);
       if (resp.ok) {
         const info = await resp.json();
         authRequired = Boolean(info.authRequired);
