@@ -505,6 +505,7 @@ async function loadState() {
         setSaveStatus("server", "Synced & ready");
         return;
       }
+      setSaveStatus("error", `Server error (${response.status}) · Loaded from device`);
     } catch (err) {
       console.warn("Could not load from server; falling back to localStorage.", err);
       setSaveStatus("error", "Offline · Loaded from device");
