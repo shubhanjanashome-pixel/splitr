@@ -147,6 +147,18 @@ footer {
   margin: 0.1rem 0 0.2rem;
 }
 
+.auth-mode-switcher .split-type-btn:not(.active) {
+  background: rgba(38, 34, 72, 0.85);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.auth-mode-switcher .split-type-btn:not(.active):hover {
+  color: var(--text);
+  background: rgba(55, 48, 102, 0.9);
+}
+
 .auth-message {
   margin: 0;
   font-size: 0.88rem;

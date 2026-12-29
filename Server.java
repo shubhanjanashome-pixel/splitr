@@ -51,7 +51,7 @@ public class Server {
     private static String readEnv(String name) {
         String val = System.getenv(name);
         if (val == null || val.trim().isEmpty()) return null;
-        return val.trim().replaceAll("/+$", "");
+        return val.replaceAll("\\s+", "").replaceAll("/+$", "");
     }
 
     private static int readPort() {
@@ -221,7 +221,8 @@ public class Server {
                     + "\",\"email\":\"" + jsonEscape(respEmail) + "\"}";
             sendResponse(exchange, 200, "application/json; charset=UTF-8", okJson.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            String errJson = "{\"error\":\"Auth service error. Please try again.\"}";
+            System.out.println("[AUTH] Error calling Supabase " + supabasePath + ": " + e.getClass().getSimpleName() + " - " + e.getMessage());
+            String errJson = "{\"error\":\"Auth service error: " + jsonEscape(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + "\"}";
             sendResponse(exchange, 500, "application/json; charset=UTF-8", errJson.getBytes(StandardCharsets.UTF_8));
         }
     }
