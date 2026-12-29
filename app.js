@@ -19,10 +19,15 @@ let CURRENCY = CURRENCIES.INR;
 
 const STORAGE_KEY = "splitr_v3_data";
 const LEGACY_STORAGE_KEY = "splitr_v1_data";
+const AUTH_SESSION_KEY = "splitr_auth_session";
 const API_URL = "/api/data";
 const BACKUP_URL = "/api/backup";
 // True when served by Server.java (http://localhost:8080); false if opened directly (file://)
 const IS_SERVER_MODE = window.location.protocol.startsWith("http");
+
+let authRequired = false;
+let authMode = "login";
+let authSession = null; // { token, email, userId }
 
 // 2. App State (single source of truth for all groups)
 // `store` holds every group; `state` always points to the currently active group object
@@ -67,6 +72,20 @@ let previousView = "balances";
 // 3. DOM Elements (grabbed once so we can reuse them cleanly)
 const currencyLabel = document.getElementById("currency-label");
 const saveStatusBadge = document.getElementById("save-status");
+const userPill = document.getElementById("user-pill");
+const userEmailLabel = document.getElementById("user-email-label");
+const logoutBtn = document.getElementById("logout-btn");
+
+const authScreen = document.getElementById("auth-screen");
+const authTitle = document.getElementById("auth-title");
+const authModeSwitcher = document.getElementById("auth-mode-switcher");
+const authForm = document.getElementById("auth-form");
+const authEmailInput = document.getElementById("auth-email");
+const authPasswordInput = document.getElementById("auth-password");
+const authSubmitBtn = document.getElementById("auth-submit-btn");
+const authMessage = document.getElementById("auth-message");
+const groupBar = document.getElementById("group-bar");
+const mainAppEl = document.querySelector("main");
 
 const groupSelect = document.getElementById("group-select");
 const groupCurrencySelect = document.getElementById("group-currency-select");
@@ -319,6 +338,117 @@ function changeActiveGroupCurrency(code) {
   renderAll();
 }
 
+function getAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (authSession && authSession.token) {
+    headers.Authorization = `Bearer ${authSession.token}`;
+  }
+  return headers;
+}
+
+function loadAuthSession() {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.token ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function setAuthSession(session) {
+  authSession = session;
+  if (session && session.token) {
+    localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+  } else {
+    localStorage.removeItem(AUTH_SESSION_KEY);
+  }
+}
+
+function setAppLocked(locked) {
+  if (authScreen) authScreen.hidden = !locked;
+  if (groupBar) groupBar.hidden = locked;
+  if (appNav) appNav.hidden = locked;
+  if (mainAppEl) mainAppEl.hidden = locked;
+
+  if (userPill) {
+    const showUser = !locked && authRequired && authSession && authSession.email;
+    userPill.hidden = !showUser;
+    if (showUser && userEmailLabel) {
+      userEmailLabel.textContent = authSession.email;
+    }
+  }
+}
+
+function setAuthModeUI(mode) {
+  authMode = mode;
+  authModeSwitcher.querySelectorAll(".split-type-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.authMode === mode);
+  });
+  authTitle.textContent = mode === "signup" ? "Create your Splitr account" : "Sign in to Splitr";
+  authSubmitBtn.textContent = mode === "signup" ? "Create Account" : "Sign In";
+  authMessage.className = "auth-message";
+  authMessage.textContent = "";
+}
+
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  const email = authEmailInput.value.trim();
+  const password = authPasswordInput.value;
+  authMessage.className = "auth-message";
+  authMessage.textContent = "";
+  authSubmitBtn.disabled = true;
+
+  try {
+    const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await resp.json();
+
+    if (!resp.ok) {
+      authMessage.textContent = data.error || "Sign in failed. Please try again.";
+      return;
+    }
+
+    if (data.needsEmailConfirm) {
+      authMessage.className = "auth-message info";
+      authMessage.textContent = data.message || "Check your email to confirm your account, then sign in.";
+      setAuthModeUI("login");
+      authMessage.className = "auth-message info";
+      authMessage.textContent = data.message || "Account created! Check your email to confirm, then sign in.";
+      return;
+    }
+
+    setAuthSession({
+      token: data.token,
+      userId: data.userId,
+      email: data.email || email,
+    });
+    authPasswordInput.value = "";
+    setAppLocked(false);
+    await loadState();
+    renderAll();
+    showView("balances");
+  } catch (err) {
+    authMessage.textContent = "Could not reach the server. Please try again.";
+  } finally {
+    authSubmitBtn.disabled = false;
+  }
+}
+
+function handleLogout() {
+  setAuthSession(null);
+  store = parseStore(null);
+  syncActiveGroup();
+  renderAll();
+  setSaveStatus("offline", "Signed out");
+  setAppLocked(true);
+}
+
 async function saveState() {
   const json = JSON.stringify(store, null, 2);
 
@@ -329,13 +459,21 @@ async function saveState() {
     setSaveStatus("offline", "Offline · Saved on device");
     return;
   }
+  if (authRequired && (!authSession || !authSession.token)) {
+    setAppLocked(true);
+    return;
+  }
 
   try {
     const response = await fetch(API_URL, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: json,
     });
+    if (response.status === 401 && authRequired) {
+      handleLogout();
+      return;
+    }
     if (!response.ok) {
       throw new Error(`Server returned HTTP ${response.status}`);
     }
@@ -348,8 +486,18 @@ async function saveState() {
 
 async function loadState() {
   if (IS_SERVER_MODE) {
+    if (authRequired && (!authSession || !authSession.token)) {
+      setAppLocked(true);
+      return;
+    }
     try {
-      const response = await fetch(API_URL);
+      const response = await fetch(API_URL, {
+        headers: getAuthHeaders(),
+      });
+      if (response.status === 401 && authRequired) {
+        handleLogout();
+        return;
+      }
       if (response.ok) {
         const data = await response.json();
         store = parseStore(data);
@@ -492,8 +640,8 @@ async function joinGroupByCode(prefilledCode = null) {
 }
 
 // 5c. Backup Export / Import
-function exportBackup() {
-  if (IS_SERVER_MODE) {
+async function exportBackup() {
+  if (IS_SERVER_MODE && !(authRequired && authSession && authSession.token)) {
     window.location.href = BACKUP_URL;
     return;
   }
@@ -2151,6 +2299,14 @@ function renderAll() {
 }
 
 // 9. Event Listeners
+authModeSwitcher.addEventListener("click", (event) => {
+  const btn = event.target.closest(".split-type-btn");
+  if (!btn) return;
+  setAuthModeUI(btn.dataset.authMode);
+});
+authForm.addEventListener("submit", handleAuthSubmit);
+logoutBtn.addEventListener("click", handleLogout);
+
 groupSelect.addEventListener("change", () => switchGroup(groupSelect.value));
 groupCurrencySelect.addEventListener("change", () =>
   changeActiveGroupCurrency(groupCurrencySelect.value)
@@ -2272,6 +2428,27 @@ async function init() {
   currencyLabel.textContent = CURRENCY.symbol;
   expenseDateInput.value = getTodayDateString();
   loadPersonalPrefs();
+  authSession = loadAuthSession();
+
+  if (IS_SERVER_MODE) {
+    try {
+      const resp = await fetch("/api/auth/status");
+      if (resp.ok) {
+        const info = await resp.json();
+        authRequired = Boolean(info.authRequired);
+      }
+    } catch (err) {
+      authRequired = false;
+    }
+  }
+
+  if (authRequired && (!authSession || !authSession.token)) {
+    setSaveStatus("offline", "Sign in to sync");
+    setAppLocked(true);
+    return;
+  }
+
+  setAppLocked(false);
   await loadState();
 
   // If opened from a shared invite link (?group=CODE), jump straight to that group

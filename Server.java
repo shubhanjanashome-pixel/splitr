@@ -98,10 +98,15 @@ public class Server {
         // Route 1: Health check (handy way to confirm your backend is running)
         server.createContext("/api/health", Server::handleHealth);
 
-        // Route 2: Data API (frontend <-> backend communication)
+        // Route 2: Auth routes (Supabase Email + Password login when Supabase is configured)
+        server.createContext("/api/auth/status", Server::handleAuthStatus);
+        server.createContext("/api/auth/signup", Server::handleAuthSignup);
+        server.createContext("/api/auth/login", Server::handleAuthLogin);
+
+        // Route 3: Data API (frontend <-> backend communication)
         server.createContext("/api/data", Server::handleApiData);
 
-        // Route 3: Backup download (downloads data.json as a file)
+        // Route 4: Backup download (downloads your account's data as a file)
         server.createContext("/api/backup", Server::handleBackup);
 
         // Route 4: Static frontend files (HTML, CSS, JS)
@@ -130,12 +135,176 @@ public class Server {
         sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static void handleAuthStatus(HttpExchange exchange) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendResponse(exchange, 405, "application/json; charset=UTF-8",
+                    "{\"error\":\"Method not allowed. Use GET.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String json = "{\"authRequired\":" + USE_SUPABASE + "}";
+        sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void handleAuthSignup(HttpExchange exchange) throws IOException {
+        handleAuthProxy(exchange, "/auth/v1/signup", true);
+    }
+
+    private static void handleAuthLogin(HttpExchange exchange) throws IOException {
+        handleAuthProxy(exchange, "/auth/v1/token?grant_type=password", false);
+    }
+
+    private static void handleAuthProxy(HttpExchange exchange, String supabasePath, boolean isSignup) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendResponse(exchange, 405, "application/json; charset=UTF-8",
+                    "{\"error\":\"Method not allowed. Use POST.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        if (!USE_SUPABASE) {
+            sendResponse(exchange, 400, "application/json; charset=UTF-8",
+                    "{\"error\":\"Cloud auth is only enabled when Supabase is configured.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        byte[] bodyBytes = readStreamWithLimit(exchange.getRequestBody(), 16 * 1024);
+        if (bodyBytes == null) {
+            sendResponse(exchange, 413, "application/json; charset=UTF-8",
+                    "{\"error\":\"Request too large.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        String body = new String(bodyBytes, StandardCharsets.UTF_8).trim();
+        String email = extractJsonString(body, "email");
+        String password = extractJsonString(body, "password");
+        if (email == null || email.trim().isEmpty() || password == null || password.length() < 6) {
+            sendResponse(exchange, 400, "application/json; charset=UTF-8",
+                    "{\"error\":\"Enter a valid email and a password of at least 6 characters.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        String payload = "{\"email\":\"" + jsonEscape(email.trim()) + "\",\"password\":\"" + jsonEscape(password) + "\"}";
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(SUPABASE_URL + supabasePath))
+                    .header("apikey", SUPABASE_KEY)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            String respBody = resp.body();
+
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                String msg = extractJsonString(respBody, "error_description");
+                if (msg == null) msg = extractJsonString(respBody, "msg");
+                if (msg == null) msg = extractJsonString(respBody, "message");
+                if (msg == null) msg = isSignup ? "Could not create account." : "Invalid email or password.";
+                String errJson = "{\"error\":\"" + jsonEscape(msg) + "\"}";
+                sendResponse(exchange, resp.statusCode(), "application/json; charset=UTF-8", errJson.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            String token = extractJsonString(respBody, "access_token");
+            String userId = extractJsonString(respBody, "id");
+            String respEmail = extractJsonString(respBody, "email");
+            if (respEmail == null) respEmail = email.trim();
+
+            if (token == null || token.isEmpty()) {
+                // Supabase requires email confirmation before issuing a session token
+                String pendingJson = "{\"needsEmailConfirm\":true,\"message\":\"Account created! Check your email to confirm, then sign in.\"}";
+                sendResponse(exchange, 200, "application/json; charset=UTF-8", pendingJson.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            String okJson = "{\"token\":\"" + jsonEscape(token)
+                    + "\",\"userId\":\"" + jsonEscape(userId != null ? userId : "")
+                    + "\",\"email\":\"" + jsonEscape(respEmail) + "\"}";
+            sendResponse(exchange, 200, "application/json; charset=UTF-8", okJson.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            String errJson = "{\"error\":\"Auth service error. Please try again.\"}";
+            sendResponse(exchange, 500, "application/json; charset=UTF-8", errJson.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * When Supabase is active, validates the caller's Bearer token with Supabase
+     * and returns their verified userId (used as the row id in splitr_store).
+     * Returns null if unauthorized.
+     */
+    private static String verifyAuthUserId(HttpExchange exchange) {
+        if (!USE_SUPABASE) return "main";
+
+        String authHeader = exchange.getRequestHeaders().getFirst("Authorization");
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return null;
+        }
+        String token = authHeader.substring("Bearer ".length()).trim();
+        if (token.isEmpty()) return null;
+
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(SUPABASE_URL + "/auth/v1/user"))
+                    .header("apikey", SUPABASE_KEY)
+                    .header("Authorization", "Bearer " + token)
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                return null;
+            }
+            return extractJsonString(resp.body(), "id");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String extractJsonString(String json, String key) {
+        if (json == null) return null;
+        String needle = "\"" + key + "\"";
+        int idx = json.indexOf(needle);
+        if (idx < 0) return null;
+        int colon = json.indexOf(':', idx + needle.length());
+        if (colon < 0) return null;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        if (p >= json.length() || json.charAt(p) != '"') return null;
+        p++; // skip opening quote
+        StringBuilder sb = new StringBuilder();
+        while (p < json.length()) {
+            char ch = json.charAt(p++);
+            if (ch == '"') return sb.toString();
+            if (ch == '\\' && p < json.length()) {
+                char esc = json.charAt(p++);
+                if (esc == 'n') sb.append('\n');
+                else if (esc == 'r') sb.append('\r');
+                else if (esc == 't') sb.append('\t');
+                else sb.append(esc);
+            } else {
+                sb.append(ch);
+            }
+        }
+        return null;
+    }
+
+    private static String jsonEscape(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
     private static void handleApiData(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
+        String ownerId = verifyAuthUserId(exchange);
+        if (ownerId == null) {
+            sendResponse(exchange, 401, "application/json; charset=UTF-8",
+                    "{\"error\":\"Please sign in to access your data.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
 
         if ("GET".equalsIgnoreCase(method)) {
             try {
-                String json = loadStoreJson();
+                String json = loadStoreJson(ownerId);
                 System.out.println("[API] GET /api/data -> 200 (" + (USE_SUPABASE ? "supabase" : "file") + ")");
                 sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
             } catch (Exception e) {
@@ -167,7 +336,7 @@ public class Server {
             }
 
             try {
-                saveStoreJson(body);
+                saveStoreJson(ownerId, body);
                 System.out.println("[API] PUT /api/data -> 200 (" + (USE_SUPABASE ? "supabase saved" : "backup updated + data.json saved") + ")");
                 String ok = "{\"status\":\"saved\"}";
                 sendResponse(exchange, 200, "application/json; charset=UTF-8", ok.getBytes(StandardCharsets.UTF_8));
@@ -183,10 +352,10 @@ public class Server {
         sendResponse(exchange, 405, "application/json; charset=UTF-8", msg.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String loadStoreJson() throws IOException, InterruptedException {
+    private static String loadStoreJson(String ownerId) throws IOException, InterruptedException {
         if (USE_SUPABASE) {
             HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(SUPABASE_URL + "/rest/v1/splitr_store?id=eq.main&select=data"))
+                    .uri(URI.create(SUPABASE_URL + "/rest/v1/splitr_store?id=eq." + ownerId + "&select=data"))
                     .header("apikey", SUPABASE_KEY)
                     .header("Authorization", "Bearer " + SUPABASE_KEY)
                     .GET()
@@ -219,9 +388,9 @@ public class Server {
         return DEFAULT_DATA;
     }
 
-    private static void saveStoreJson(String jsonBody) throws IOException, InterruptedException {
+    private static void saveStoreJson(String ownerId, String jsonBody) throws IOException, InterruptedException {
         if (USE_SUPABASE) {
-            String upsertPayload = "{\"id\":\"main\",\"data\":" + jsonBody + "}";
+            String upsertPayload = "{\"id\":\"" + jsonEscape(ownerId) + "\",\"data\":" + jsonBody + "}";
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(SUPABASE_URL + "/rest/v1/splitr_store?on_conflict=id"))
                     .header("apikey", SUPABASE_KEY)
@@ -251,9 +420,16 @@ public class Server {
             return;
         }
 
+        String ownerId = verifyAuthUserId(exchange);
+        if (ownerId == null) {
+            sendResponse(exchange, 401, "application/json; charset=UTF-8",
+                    "{\"error\":\"Please sign in to export a backup.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
         String json;
         try {
-            json = loadStoreJson();
+            json = loadStoreJson(ownerId);
         } catch (Exception e) {
             String error = "{\"error\":\"Failed to export backup.\"}";
             sendResponse(exchange, 500, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));

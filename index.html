@@ -10,15 +10,43 @@
   <meta name="theme-color" content="#0b0a1a" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body>
   <!-- Page Header -->
   <header>
     <h1>Splitr</h1>
     <p>Split shared expenses easily and see who owes whom.</p>
-    <p id="save-status" class="save-badge">Checking storage...</p>
+    <div class="header-badges">
+      <p id="save-status" class="save-badge">Checking storage...</p>
+      <div id="user-pill" class="user-pill" hidden>
+        <span id="user-email-label"></span>
+        <button type="button" id="logout-btn" class="secondary-btn logout-btn">Log out</button>
+      </div>
+    </div>
   </header>
+
+  <!-- Sign In / Create Account Screen (shown automatically when cloud auth is enabled) -->
+  <section id="auth-screen" class="auth-card" hidden>
+    <h2 id="auth-title">Sign in to Splitr</h2>
+    <p class="empty-state-copy">Your groups and expenses are saved privately to your account.</p>
+    <div class="split-type-switcher auth-mode-switcher" id="auth-mode-switcher">
+      <button type="button" class="split-type-btn active" data-auth-mode="login">Sign In</button>
+      <button type="button" class="split-type-btn" data-auth-mode="signup">Create Account</button>
+    </div>
+    <form id="auth-form">
+      <div>
+        <label for="auth-email">Email</label>
+        <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email" required />
+      </div>
+      <div>
+        <label for="auth-password">Password</label>
+        <input type="password" id="auth-password" placeholder="At least 6 characters" minlength="6" autocomplete="current-password" required />
+      </div>
+      <button type="submit" id="auth-submit-btn">Sign In</button>
+    </form>
+    <p id="auth-message" class="auth-message" role="alert"></p>
+  </section>
 
   <!-- Group / Trip Switcher (every group has its own people, bills, and balances) -->
   <div class="group-bar" id="group-bar" aria-label="Group switcher">
@@ -270,6 +298,6 @@
     <button type="button" id="undo-toast-btn" class="secondary-btn group-btn">Undo</button>
   </div>
 
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
