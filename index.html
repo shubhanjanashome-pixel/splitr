@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- Character encoding so symbols like ₹ render properly -->
+  <meta charset="UTF-8" />
+  <!-- Makes the layout scale properly on phones and smaller screens -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Splitr — Simple Expense Splitter</title>
+  <!-- PWA metadata so Splitr can be installed as an app -->
+  <meta name="theme-color" content="#0b0a1a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="style.css?v=15" />
+</head>
+<body>
+  <!-- Page Header -->
+  <header>
+    <h1>Splitr</h1>
+    <p>Split shared expenses easily and see who owes whom.</p>
+    <p id="save-status" class="save-badge">Checking storage...</p>
+  </header>
+
+  <!-- Group / Trip Switcher (every group has its own people, bills, and balances) -->
+  <div class="group-bar" id="group-bar" aria-label="Group switcher">
+    <label for="group-select" class="group-label">Group</label>
+    <select id="group-select" aria-label="Choose active group"></select>
+    <select id="group-currency-select" class="group-currency-select" aria-label="Group currency">
+      <option value="INR">₹ INR</option>
+      <option value="USD">$ USD</option>
+      <option value="EUR">€ EUR</option>
+      <option value="GBP">£ GBP</option>
+      <option value="AED">د.إ AED</option>
+    </select>
+    <div class="group-actions">
+      <button type="button" id="new-group-btn" class="secondary-btn group-btn">+ New Group</button>
+      <button type="button" id="share-group-btn" class="secondary-btn group-btn">Share Code</button>
+      <button type="button" id="join-group-btn" class="secondary-btn group-btn">Join</button>
+      <button type="button" id="rename-group-btn" class="secondary-btn group-btn">Rename</button>
+      <button type="button" id="delete-group-btn" class="delete-btn group-btn">Delete</button>
+    </div>
+  </div>
+
+  <!-- App Navigation (switches views without reloading the page) -->
+  <nav class="app-nav" id="app-nav" aria-label="Main navigation">
+    <div class="nav-tabs" role="tablist">
+      <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-view-target="balances">Balances</button>
+      <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view-target="expenses">Expenses</button>
+      <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view-target="people">People</button>
+      <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view-target="graphs">Graphs</button>
+      <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view-target="payments">Payments</button>
+    </div>
+    <button type="button" class="nav-add-btn" id="nav-add-expense-btn">+ Add Expense</button>
+  </nav>
+
+  <main>
+    <!-- 1. People (Members) View -->
+    <section id="members-section" class="view-panel" data-view="people" hidden>
+      <h2>Members</h2>
+      <form id="member-form">
+        <label for="member-name">Add a member</label>
+        <input
+          type="text"
+          id="member-name"
+          placeholder="e.g., Alex"
+          autocomplete="off"
+          required
+        />
+        <input
+          type="text"
+          id="member-upi"
+          placeholder="UPI ID (optional, e.g. name@okaxis or name@fam)"
+          autocomplete="off"
+        />
+        <button type="submit">Add Member</button>
+      </form>
+      <p id="member-error" role="alert"></p>
+      <!-- JavaScript will fill this list with added members -->
+      <ul id="member-list">
+        <li>No members yet. Add at least two people to start splitting.</li>
+      </ul>
+    </section>
+
+    <!-- 2. Add / Edit Expense View -->
+    <section id="expense-form-section" class="view-panel" data-view="add-expense" hidden>
+      <h2 id="expense-form-title">Add an Expense</h2>
+      <form id="expense-form">
+        <div>
+          <label for="expense-description">Description</label>
+          <input
+            type="text"
+            id="expense-description"
+            placeholder="e.g., Dinner"
+            autocomplete="off"
+            required
+          />
+        </div>
+
+        <div>
+          <!-- Label includes the currency symbol; JS can swap this later for multi-currency -->
+          <label for="expense-amount">Amount (<span id="currency-label">₹</span>)</label>
+          <input
+            type="number"
+            id="expense-amount"
+            placeholder="0.00"
+            min="0.01"
+            step="0.01"
+            required
+          />
+        </div>
+
+        <div>
+          <label for="expense-payer">Paid by</label>
+          <select id="expense-payer" required>
+            <option value="">Add members first</option>
+          </select>
+        </div>
+
+        <div class="form-row-two">
+          <div>
+            <label for="expense-date">Date</label>
+            <input type="date" id="expense-date" />
+          </div>
+          <div>
+            <label for="expense-category">Category</label>
+            <select id="expense-category">
+              <option value="Food">Food</option>
+              <option value="Travel">Travel</option>
+              <option value="Stay">Stay</option>
+              <option value="Groceries">Groceries</option>
+              <option value="Bills">Bills</option>
+              <option value="Entertainment">Entertainment</option>
+              <option value="Shopping">Shopping</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="expense-note">Note (optional)</label>
+          <input
+            type="text"
+            id="expense-note"
+            placeholder="e.g., Split taxi back from the airport"
+            autocomplete="off"
+          />
+        </div>
+
+        <fieldset id="split-between-group">
+          <legend>How should we split it?</legend>
+          <div class="split-type-switcher" id="split-type-switcher" role="group" aria-label="Split method">
+            <button type="button" class="split-type-btn active" data-split-type="equal">Equally</button>
+            <button type="button" class="split-type-btn" data-split-type="exact">Exact ₹</button>
+            <button type="button" class="split-type-btn" data-split-type="percent">Percentages (%)</button>
+            <button type="button" class="split-type-btn" data-split-type="shares">Shares</button>
+          </div>
+          <!-- JavaScript will render checkboxes (and inputs when needed) here -->
+          <div id="expense-participants">
+            <p>Add members first to choose who splits this expense.</p>
+          </div>
+          <!-- Live Split Preview updates as you type -->
+          <div id="split-preview" class="split-preview" aria-live="polite"></div>
+        </fieldset>
+
+        <div class="form-actions">
+          <button type="submit" id="expense-submit-btn">Add Expense</button>
+          <button type="button" id="cancel-edit-btn" class="secondary-btn" hidden>Cancel Edit</button>
+          <button type="button" id="back-from-expense-btn" class="secondary-btn">Back</button>
+        </div>
+      </form>
+      <p id="expense-error" role="alert"></p>
+    </section>
+
+    <!-- 3. Who Owes Whom (Balances) View (default home screen) -->
+    <section id="balances-section" class="view-panel" data-view="balances">
+      <div class="balance-header-row">
+        <h2>Who Owes Whom</h2>
+        <button type="button" id="copy-summary-btn" class="secondary-btn copy-btn">Copy for WhatsApp</button>
+      </div>
+      <div class="simplify-action-bar" id="balance-view-switcher">
+        <button type="button" id="simplify-for-me-btn" class="simplify-for-me-btn">Simplify for me</button>
+        <button type="button" id="direct-view-btn" class="secondary-btn group-btn" hidden>Back to Direct view</button>
+      </div>
+      <p id="balance-view-note" class="expense-meta">
+        Showing exact bills between each pair of people. Tap "Simplify for me" to refresh and see fewer final payments (only changes your own view).
+      </p>
+      <div id="simplify-savings-banner" class="simplify-banner" hidden></div>
+      <!-- JavaScript will calculate and display settlements here -->
+      <ul id="settlement-list">
+        <li>Everyone is settled up!</li>
+      </ul>
+    </section>
+
+    <!-- 4. Expense History View -->
+    <section id="history-section" class="view-panel" data-view="expenses" hidden>
+      <h2>Expense History</h2>
+      <div class="expense-filters">
+        <input
+          type="search"
+          id="expense-search"
+          placeholder="Search description, note, or payer..."
+          autocomplete="off"
+        />
+        <select id="expense-filter-category" aria-label="Filter by category">
+          <option value="all">All categories</option>
+          <option value="Food">Food</option>
+          <option value="Travel">Travel</option>
+          <option value="Stay">Stay</option>
+          <option value="Groceries">Groceries</option>
+          <option value="Bills">Bills</option>
+          <option value="Entertainment">Entertainment</option>
+          <option value="Shopping">Shopping</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <!-- JavaScript will list every logged expense here -->
+      <ul id="expense-list">
+        <li>No expenses logged yet.</li>
+      </ul>
+    </section>
+
+    <!-- 5. Graphs View (pure SVG + CSS charts, zero libraries) -->
+    <section id="graphs-section" class="view-panel" data-view="graphs" hidden>
+      <h2>Expense Graphs</h2>
+      <div id="graphs-content">
+        <p class="empty-state-copy">Add at least one expense to see your spending charts.</p>
+      </div>
+    </section>
+
+    <!-- 6. Recent Payments (Settle Up History) & Reset View -->
+    <section id="payments-section" class="view-panel" data-view="payments" hidden>
+      <h2>Recent Payments</h2>
+      <!-- JavaScript will list confirmed "Mark as paid" settlements here -->
+      <ul id="payment-list">
+        <li>No payments recorded yet.</li>
+      </ul>
+      <div class="panel-divider data-tools-row">
+        <div class="backup-actions">
+          <button type="button" id="export-backup-btn" class="secondary-btn">Export Backup (JSON)</button>
+          <button type="button" id="import-backup-btn" class="secondary-btn">Import Backup</button>
+          <input type="file" id="import-backup-input" accept="application/json,.json" hidden />
+        </div>
+        <button type="button" id="reset-btn">Reset This Group</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Splitr V3 — Simple, smart expense splitting.</p>
+  </footer>
+
+  <!-- Confirmation Dialog (reused for Mark as Paid safety check) -->
+  <div id="confirm-backdrop" class="modal-backdrop" hidden>
+    <div id="confirm-modal" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h3 id="confirm-title">Confirm Payment</h3>
+      <p id="confirm-message"></p>
+      <div id="confirm-note-wrap">
+        <label for="payment-note">Note (optional)</label>
+        <input type="text" id="payment-note" placeholder="e.g., Paid via GPay or cash" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="confirm-ok-btn">Yes, mark as paid</button>
+        <button type="button" id="confirm-cancel-btn" class="secondary-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Temporary Undo bar after deleting an expense -->
+  <div id="undo-toast" class="undo-toast" role="status" aria-live="polite" hidden>
+    <span id="undo-toast-text"></span>
+    <button type="button" id="undo-toast-btn" class="secondary-btn group-btn">Undo</button>
+  </div>
+
+  <script src="app.js?v=15"></script>
+</body>
+</html>

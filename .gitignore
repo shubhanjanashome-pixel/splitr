@@ -1,0 +1,16 @@
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / IDE files
+.vscode/
+.idea/
+*.swp
+
+# Java compiled files (for when we add a Java server/backend later)
+*.class
+
+# Local backend data file (contains your personal test expenses)
+data.json
+data.json.bak
