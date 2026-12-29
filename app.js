@@ -326,7 +326,7 @@ async function saveState() {
   localStorage.setItem(STORAGE_KEY, json);
 
   if (!IS_SERVER_MODE) {
-    setSaveStatus("offline", "Offline mode · Saved in browser");
+    setSaveStatus("offline", "Offline · Saved on device");
     return;
   }
 
@@ -339,10 +339,10 @@ async function saveState() {
     if (!response.ok) {
       throw new Error(`Server returned HTTP ${response.status}`);
     }
-    setSaveStatus("server", "Saved to server (data.json)");
+    setSaveStatus("server", "All changes saved");
   } catch (err) {
-    console.warn("Could not save to Java backend; data is still in localStorage.", err);
-    setSaveStatus("error", "Server save failed · Backup kept in browser");
+    console.warn("Could not save to server; data is still in localStorage.", err);
+    setSaveStatus("error", "Sync failed · Saved on device");
   }
 }
 
@@ -354,15 +354,15 @@ async function loadState() {
         const data = await response.json();
         store = parseStore(data);
         syncActiveGroup();
-        setSaveStatus("server", "Connected to server (data.json)");
+        setSaveStatus("server", "Synced & ready");
         return;
       }
     } catch (err) {
-      console.warn("Could not load from Java backend; falling back to localStorage.", err);
-      setSaveStatus("error", "Server offline · Loaded from browser");
+      console.warn("Could not load from server; falling back to localStorage.", err);
+      setSaveStatus("error", "Offline · Loaded from device");
     }
   } else {
-    setSaveStatus("offline", "Offline mode · Saved in browser");
+    setSaveStatus("offline", "Offline · Saved on device");
   }
 
   const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);

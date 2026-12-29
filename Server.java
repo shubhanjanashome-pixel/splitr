@@ -6,11 +6,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -36,6 +41,18 @@ public class Server {
     private static final Path DATA_FILE = DATA_DIR.resolve("data.json");
     private static final Path BACKUP_FILE = DATA_DIR.resolve("data.json.bak");
     private static final String DEFAULT_DATA = "{\"activeGroupId\":null,\"groups\":[]}";
+    private static final String SUPABASE_URL = readEnv("SUPABASE_URL");
+    private static final String SUPABASE_KEY = readEnv("SUPABASE_KEY");
+    private static final boolean USE_SUPABASE = SUPABASE_URL != null && SUPABASE_KEY != null;
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
+    private static String readEnv(String name) {
+        String val = System.getenv(name);
+        if (val == null || val.trim().isEmpty()) return null;
+        return val.trim().replaceAll("/+$", "");
+    }
 
     private static int readPort() {
         String envPort = System.getenv("PORT");
@@ -96,7 +113,7 @@ public class Server {
         System.out.println("Splitr V3 server is running at http://localhost:" + PORT);
         System.out.println("Health check: http://localhost:" + PORT + "/api/health");
         System.out.println("Backup URL:   http://localhost:" + PORT + "/api/backup");
-        System.out.println("Data file:    " + DATA_FILE.toAbsolutePath());
+        System.out.println("Storage mode: " + (USE_SUPABASE ? "Supabase PostgreSQL" : "Local file (" + DATA_FILE.toAbsolutePath() + ")"));
         System.out.println("Press Ctrl + C to stop the server.");
     }
 
@@ -107,7 +124,8 @@ public class Server {
             return;
         }
 
-        String json = "{\"status\":\"ok\",\"app\":\"Splitr\",\"version\":\"3.0\"}";
+        String json = "{\"status\":\"ok\",\"app\":\"Splitr\",\"version\":\"3.0\",\"storage\":\""
+                + (USE_SUPABASE ? "supabase" : "file") + "\"}";
         System.out.println("[API] GET /api/health -> 200");
         sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
     }
@@ -116,16 +134,15 @@ public class Server {
         String method = exchange.getRequestMethod();
 
         if ("GET".equalsIgnoreCase(method)) {
-            String json = DEFAULT_DATA;
-            if (Files.exists(DATA_FILE)) {
-                byte[] bytes = Files.readAllBytes(DATA_FILE);
-                String content = new String(bytes, StandardCharsets.UTF_8).trim();
-                if (!content.isEmpty()) {
-                    json = content;
-                }
+            try {
+                String json = loadStoreJson();
+                System.out.println("[API] GET /api/data -> 200 (" + (USE_SUPABASE ? "supabase" : "file") + ")");
+                sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                System.out.println("[API] GET /api/data -> 500 (" + e.getMessage() + ")");
+                String error = "{\"error\":\"Failed to load data.\"}";
+                sendResponse(exchange, 500, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));
             }
-            System.out.println("[API] GET /api/data -> 200");
-            sendResponse(exchange, 200, "application/json; charset=UTF-8", json.getBytes(StandardCharsets.UTF_8));
             return;
         }
 
@@ -149,20 +166,82 @@ public class Server {
                 return;
             }
 
-            // Keep a backup of the previous data.json before overwriting it
-            if (Files.exists(DATA_FILE)) {
-                Files.copy(DATA_FILE, BACKUP_FILE, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                saveStoreJson(body);
+                System.out.println("[API] PUT /api/data -> 200 (" + (USE_SUPABASE ? "supabase saved" : "backup updated + data.json saved") + ")");
+                String ok = "{\"status\":\"saved\"}";
+                sendResponse(exchange, 200, "application/json; charset=UTF-8", ok.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                System.out.println("[API] PUT /api/data -> 500 (" + e.getMessage() + ")");
+                String error = "{\"error\":\"Failed to save data.\"}";
+                sendResponse(exchange, 500, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));
             }
-
-            Files.write(DATA_FILE, body.getBytes(StandardCharsets.UTF_8));
-            System.out.println("[API] PUT /api/data -> 200 (backup updated + data.json saved)");
-            String ok = "{\"status\":\"saved\"}";
-            sendResponse(exchange, 200, "application/json; charset=UTF-8", ok.getBytes(StandardCharsets.UTF_8));
             return;
         }
 
         String msg = "{\"error\":\"Method not allowed. Use GET or PUT.\"}";
         sendResponse(exchange, 405, "application/json; charset=UTF-8", msg.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String loadStoreJson() throws IOException, InterruptedException {
+        if (USE_SUPABASE) {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(SUPABASE_URL + "/rest/v1/splitr_store?id=eq.main&select=data"))
+                    .header("apikey", SUPABASE_KEY)
+                    .header("Authorization", "Bearer " + SUPABASE_KEY)
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new IOException("Supabase GET returned HTTP " + resp.statusCode());
+            }
+            // Extract inner "data" JSON value from [{"data":{...}}]
+            String body = resp.body().trim();
+            int idx = body.indexOf("\"data\"");
+            if (idx < 0) return DEFAULT_DATA;
+            int colon = body.indexOf(':', idx);
+            if (colon < 0) return DEFAULT_DATA;
+            int start = body.indexOf('{', colon);
+            int end = body.lastIndexOf('}');
+            if (start < 0 || end <= start) return DEFAULT_DATA;
+            // Trim the outer row object's closing brace
+            int rowEnd = body.lastIndexOf('}', end - 1);
+            return body.substring(start, (rowEnd > start ? rowEnd : end) + 1);
+        }
+
+        if (Files.exists(DATA_FILE)) {
+            byte[] bytes = Files.readAllBytes(DATA_FILE);
+            String content = new String(bytes, StandardCharsets.UTF_8).trim();
+            if (!content.isEmpty()) {
+                return content;
+            }
+        }
+        return DEFAULT_DATA;
+    }
+
+    private static void saveStoreJson(String jsonBody) throws IOException, InterruptedException {
+        if (USE_SUPABASE) {
+            String upsertPayload = "{\"id\":\"main\",\"data\":" + jsonBody + "}";
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(SUPABASE_URL + "/rest/v1/splitr_store?on_conflict=id"))
+                    .header("apikey", SUPABASE_KEY)
+                    .header("Authorization", "Bearer " + SUPABASE_KEY)
+                    .header("Content-Type", "application/json")
+                    .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                    .POST(HttpRequest.BodyPublishers.ofString(upsertPayload, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new IOException("Supabase POST returned HTTP " + resp.statusCode());
+            }
+            return;
+        }
+
+        // Keep a backup of the previous data.json before overwriting it
+        if (Files.exists(DATA_FILE)) {
+            Files.copy(DATA_FILE, BACKUP_FILE, StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.write(DATA_FILE, jsonBody.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void handleBackup(HttpExchange exchange) throws IOException {
@@ -172,13 +251,13 @@ public class Server {
             return;
         }
 
-        String json = DEFAULT_DATA;
-        if (Files.exists(DATA_FILE)) {
-            byte[] bytes = Files.readAllBytes(DATA_FILE);
-            String content = new String(bytes, StandardCharsets.UTF_8).trim();
-            if (!content.isEmpty()) {
-                json = content;
-            }
+        String json;
+        try {
+            json = loadStoreJson();
+        } catch (Exception e) {
+            String error = "{\"error\":\"Failed to export backup.\"}";
+            sendResponse(exchange, 500, "application/json; charset=UTF-8", error.getBytes(StandardCharsets.UTF_8));
+            return;
         }
 
         exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"splitr-backup.json\"");
@@ -367,7 +446,8 @@ public class Server {
     }
 
     private static void handleStaticFile(HttpExchange exchange) throws IOException {
-        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+        String method = exchange.getRequestMethod();
+        if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)) {
             sendResponse(exchange, 405, "text/plain; charset=UTF-8",
                     "Method Not Allowed".getBytes(StandardCharsets.UTF_8));
             return;
@@ -407,6 +487,11 @@ public class Server {
         exchange.getResponseHeaders().set("Content-Type", contentType);
         // Tell the browser not to cache old files while we're actively building
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(statusCode, -1);
+            exchange.close();
+            return;
+        }
         exchange.sendResponseHeaders(statusCode, body.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);
